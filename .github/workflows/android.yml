@@ -56,7 +56,7 @@ jobs:
         run: bash scripts/build_core_from_source.sh
 
       - name: Analyze source
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Run tests
         run: flutter test

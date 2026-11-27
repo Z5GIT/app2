@@ -704,7 +704,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: ListView.separated(
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 20),
                   itemCount: _visibleServers.length,
-                  separatorBuilder: (_, __) => const Divider(
+                  separatorBuilder: (_, _) => const Divider(
                     height: 1,
                     color: _border,
                     indent: 60,
@@ -788,10 +788,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   _openAccountSheet();
                 },
               ),
-              ListTile(
-                leading: const Icon(Icons.info_outline_rounded),
-                title: const Text('درباره گذرایکس'),
-                subtitle: const Text('نسخه ۱.۰.۰ · هسته sing-box'),
+              const ListTile(
+                leading: Icon(Icons.info_outline_rounded),
+                title: Text('درباره گذرایکس'),
+                subtitle: Text('نسخه ۱.۰.۰ · هسته sing-box'),
               ),
               const SizedBox(height: 8),
             ],
@@ -1272,7 +1272,8 @@ String _protocolFor(SingBoxServerConfig server) {
   try {
     final outbound = server.outbound;
     if (outbound is Map) {
-      final type = outbound['type']?.toString().toUpperCase();
+      final dynamic rawType = (outbound as Map)['type'];
+      final type = rawType?.toString().toUpperCase();
       if (type != null && type.isNotEmpty) return type;
     }
   } catch (_) {
