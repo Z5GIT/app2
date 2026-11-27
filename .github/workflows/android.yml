@@ -1,13 +1,7 @@
-name: Build GozarX APK
+name: Build ZoomX APK (v2)
 
 on:
   workflow_dispatch:
-    inputs:
-      build_core_from_source:
-        description: 'Build libbox from sing-box source instead of downloading the prebuilt AAR'
-        required: true
-        type: boolean
-        default: false
   push:
     branches: [main, master]
     tags: ['v*']
@@ -16,11 +10,12 @@ permissions:
   contents: write
 
 env:
-  PUB_ENVIRONMENT: github-actions
+  APP_VERSION: 2.0.0+2
+  RELEASE_TAG: v2.0.0
 
 jobs:
   build-android:
-    name: Build Android APK
+    name: Build ZoomX Android APK
     runs-on: ubuntu-latest
     steps:
       - name: Checkout source
@@ -38,37 +33,43 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Generate Android platform files
+      - name: Extract v2 source package
+        run: unzip -oq v2/zoomx_ui_demo.zip -d v2
+
+      - name: Apply release version
+        run: |
+          sed -i "s/^version: .*/version: ${APP_VERSION}/" v2/pubspec.yaml
+          grep -E '^(name|version):' v2/pubspec.yaml
+
+      - name: Create Android platform files
+        working-directory: v2
         run: bash scripts/bootstrap_android.sh
 
       - name: Resolve dependencies
+        working-directory: v2
         run: flutter pub get
 
-      - name: Install Go for optional source build
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_core_from_source }}
-        uses: actions/setup-go@v6
-        with:
-          go-version: '1.25.x'
-          cache: true
-
-      - name: Build libbox from source (optional)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.build_core_from_source }}
-        run: bash scripts/build_core_from_source.sh
+      - name: Generate launcher icon
+        working-directory: v2
+        run: dart run flutter_launcher_icons
 
       - name: Analyze source
+        working-directory: v2
         run: flutter analyze --no-fatal-infos
 
       - name: Run tests
+        working-directory: v2
         run: flutter test
 
       - name: Build split APKs
+        working-directory: v2
         run: flutter build apk --release --split-per-abi
 
       - name: Upload APK files
         uses: actions/upload-artifact@v4
         with:
-          name: gozarx-android-apks
-          path: build/app/outputs/flutter-apk/*.apk
+          name: zoomx-android-apks
+          path: v2/build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -76,6 +77,21 @@ jobs:
         if: ${{ startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' }}
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v1.0.0' }}
-          files: build/app/outputs/flutter-apk/*.apk
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || env.RELEASE_TAG }}
+          name: ZoomX ${{ env.RELEASE_TAG }} (build 2)
+          files: v2/build/app/outputs/flutter-apk/*.apk
           overwrite_files: true
+          body: |
+            ## ZoomX — UI Prototype (v2)
+
+            نسخهٔ ۲ رابط کاربری ZoomX برای اندروید (فقط نمونهٔ UI، بدون VPN واقعی).
+
+            | ABI | فایل |
+            |---|---|
+            | arm64-v8a | `app-arm64-v8a-release.apk` |
+            | armeabi-v7a | `app-armeabi-v7a-release.apk` |
+            | x86_64 | `app-x86_64-release.apk` |
+
+            - نسخهٔ اپ: `2.0.0+2`
+            - خروجی GitHub Actions از بستهٔ `v2/zoomx_ui_demo.zip`
+            - APKها با کلید debug امضا شده‌اند.
