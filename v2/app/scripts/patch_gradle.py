@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Patches the Flutter-generated app/build.gradle.kts for ZoomX.
 
-- raises minSdk to 24 (VpnService + modern TLS)
+- raises minSdk to 26 (ProcessBuilder.Redirect needs API 26 to hand the TUN
+  descriptor to the tun2socks child process)
 - keeps native libraries extracted so the bundled core binaries stay executable
 """
 import sys
@@ -13,7 +14,7 @@ def main() -> int:
         text = handle.read()
 
     if "minSdk = flutter.minSdkVersion" in text:
-        text = text.replace("minSdk = flutter.minSdkVersion", "minSdk = 24", 1)
+        text = text.replace("minSdk = flutter.minSdkVersion", "minSdk = 26", 1)
     elif "minSdk =" not in text:
         print("error: could not find minSdk in " + path, file=sys.stderr)
         return 1

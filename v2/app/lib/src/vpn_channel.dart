@@ -49,6 +49,15 @@ class VpnChannel {
     return result == null ? <String, dynamic>{} : Map<String, dynamic>.from(result);
   }
 
+  /// Path of the bundled sing-box rule-sets, or null when they are missing.
+  static Future<String?> ruleSetDirectory() async {
+    try {
+      return await _methods.invokeMethod<String>('ruleSets');
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Returns the ABIs the packaged native cores support on this device.
   static Future<Map<String, dynamic>> engineInfo() async {
     final result = await _methods.invokeMethod<Map<dynamic, dynamic>>('engineInfo');

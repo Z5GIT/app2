@@ -1,7 +1,7 @@
 name: zoomx
 description: ZoomX VPN client with bundled sing-box and Xray cores.
 publish_to: none
-version: 3.1.0+4
+version: 3.1.1+5
 
 environment:
   sdk: '>=3.6.0 <4.0.0'
@@ -23,6 +23,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/zoomx_mark.png
+    - assets/rulesets/
 
 flutter_launcher_icons:
   android: true

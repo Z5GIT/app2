@@ -41,6 +41,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "status" -> result.success(ZoomXVpnService.statusMap())
                 "engineInfo" -> result.success(ZoomXVpnService.engineInfo(this))
+                "ruleSets" -> result.success(ZoomXVpnService.prepareRuleSets(this))
                 else -> result.notImplemented()
             }
         }
