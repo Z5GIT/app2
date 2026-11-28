@@ -1,24 +1,24 @@
-name: Build ZoomX APK (v3)
+name: Build ZoomX APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    tags: ['v3*']
+    branches: [main, master]
+    paths:
+      - 'v2/app/**'
+      - '.github/workflows/android.yml'
 
 permissions:
   contents: write
 
-env:
-  APP_DIR: v2/app
-  RELEASE_TAG: v3.0.0
-
 jobs:
   build-android:
-    name: Build ZoomX Android APK
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: v2/app
     steps:
-      - name: Checkout source
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install Java 21
@@ -27,83 +27,82 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Install Go (tun2socks bridge)
+      - name: Install Go
         uses: actions/setup-go@v5
         with:
           go-version: '1.23'
-          cache: false
 
-      - name: Install Flutter stable
+      - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
 
-      - name: Generate Android platform files
-        working-directory: ${{ env.APP_DIR }}
-        run: bash scripts/bootstrap_android.sh
+      - name: Prepare Android project
+        run: ./scripts/bootstrap_android.sh
 
-      - name: Fetch sing-box, Xray and build tun2socks
-        working-directory: ${{ env.APP_DIR }}
-        run: bash scripts/fetch_cores.sh
+      - name: Bundle sing-box, Xray and tun2socks
+        run: ./scripts/fetch_cores.sh
 
-      - name: Resolve dependencies
-        working-directory: ${{ env.APP_DIR }}
+      - name: Resolve packages
         run: flutter pub get
 
-      - name: Generate launcher icon
-        working-directory: ${{ env.APP_DIR }}
+      - name: Generate ZoomX launcher icon
         run: dart run flutter_launcher_icons
 
-      - name: Analyze source
-        working-directory: ${{ env.APP_DIR }}
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
 
-      - name: Run tests
-        working-directory: ${{ env.APP_DIR }}
+      - name: Test
         run: flutter test
 
-      - name: Build split APKs
-        working-directory: ${{ env.APP_DIR }}
+      - name: Build APK
         run: flutter build apk --release --split-per-abi
 
-      - name: Upload APK files
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: zoomx-v3-android-apks
-          path: ${{ env.APP_DIR }}/build/app/outputs/flutter-apk/*.apk
+          name: zoomx-android-apks
+          path: v2/app/build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish GitHub release
+      - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || env.RELEASE_TAG }}
-          name: ZoomX 3.0 — هستهٔ واقعی (sing-box + Xray)
+          tag_name: v3.1.0
+          name: ZoomX 3.1.0
           make_latest: true
-          files: ${{ env.APP_DIR }}/build/app/outputs/flutter-apk/*.apk
-          overwrite_files: true
           body: |
-            ## ZoomX 3.0 — نسخهٔ واقعی با هستهٔ VPN
+            نسخهٔ ۳.۱ اتصال را درست می‌کند و رابط کاربری را مرتب‌تر کرده است.
 
-            همین رابط کاربری نسخهٔ ۲، اما با تونل واقعی: `VpnService` + باینری
-            **sing-box 1.14.6** و **Xray-core 26.11.9** به‌همراه پل **tun2socks 2.7.0**.
+            **مهم‌ترین تغییر: رفع باگ اتصال**
+            پل tun2socks با یک آرگومان نادرست اجرا می‌شد و فایل‌توصیف‌گر TUN هم
+            به فرآیند پل نمی‌رسید. نتیجه این بود که تونل هیچ‌وقت بالا نمی‌آمد.
+            هر دو مورد درست شدند.
 
-            | معماری | فایل | هسته‌ها |
-            | --- | --- | --- |
-            | arm64-v8a (اکثر گوشی‌های امروزی) | `app-arm64-v8a-release.apk` | sing-box + Xray + tun2socks |
-            | armeabi-v7a (گوشی‌های ۳۲ بیتی) | `app-armeabi-v7a-release.apk` | sing-box + tun2socks |
-            | x86_64 (شبیه‌ساز) | `app-x86_64-release.apk` | sing-box + Xray + tun2socks |
+            بقیهٔ تغییرها:
+            - یک اشتراک پیش‌فرض همراه برنامه می‌آید؛ اولین اجرا خودش آن را می‌گیرد.
+              می‌توانی از همان صفحه به‌روزش کنی یا پاکش کنی.
+            - لمس روی سرور در فهرست، آن را انتخاب می‌کند. آیکون کنار هر سرور
+              جزئیات و تنظیم نام را باز می‌کند.
+            - نوار مصرف حجم و روزهای باقی‌ماندهٔ اشتراک در صفحهٔ اصلی.
+            - سوییچ انیمیشن‌ها حالا واقعاً کار می‌کند.
+            - گزارش زنده هنگام باز بودن پنجرهٔ گزارش به‌روز می‌شود.
 
-            ### نصب
-            1. فایل مناسب معماری گوشی را دانلود کنید (برای تقریباً همه گوشی‌ها `arm64-v8a`).
-            2. «نصب برنامه‌های ناشناس» را برای فایل‌منیجر یا مرورگر اجازه دهید.
-            3. پس از نصب، یک لینک کانفیگ (`vless://`, `vmess://`, `trojan://`, `ss://`, …)
-               یا لینک اشتراک اضافه کنید و دکمهٔ اتصال را بزنید.
-            4. اولین اتصال، پنجرهٔ اجازهٔ VPN اندروید را نشان می‌دهد؛ تأیید کنید.
+            **نصب**
+            ۱. برای تقریباً همهٔ گوشی‌ها `app-arm64-v8a-release.apk` را بگیر.
+            ۲. اجازهٔ نصب از منبع ناشناس را به مرورگر یا فایل‌منیجر بده.
+            ۳. برنامه را باز کن؛ اشتراک پیش‌فرض خودش بارگذاری می‌شود.
+            ۴. دکمهٔ اتصال را بزن و پنجرهٔ اجازهٔ VPN اندروید را تأیید کن.
 
-            ### نکته‌ها
-            - APKها با کلید debug امضا شده‌اند (برای نصب مستقیم کافی است، برای فروشگاه نه).
-            - روی armeabi-v7a خبری از Xray نیست، چون Xray-core دیگر باینری ۳۲ بیتی اندروید منتشر نمی‌کند؛
-              اپ خودکار sing-box را انتخاب می‌کند.
-            - ساخته‌شده با GitHub Actions از پوشهٔ `v2/app` (نسخهٔ `3.0.0+3`).
+            **نکته‌ها**
+            - APKها با کلید debug امضا شده‌اند؛ برای نصب دستی مشکلی نیست،
+              برای انتشار در فروشگاه باید کلید انتشار خودت را بگذاری.
+            - روی `armeabi-v7a` فقط sing-box هست، چون Xray-core دیگر باینری
+              ۳۲ بیتی اندروید منتشر نمی‌کند. برنامه خودش این را در نظر می‌گیرد.
+          files: |
+            v2/app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            v2/app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+            v2/app/build/app/outputs/flutter-apk/app-x86_64-release.apk
+          overwrite_files: true

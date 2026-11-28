@@ -1,7 +1,7 @@
 name: zoomx
 description: ZoomX VPN client with bundled sing-box and Xray cores.
 publish_to: none
-version: 3.0.0+3
+version: 3.1.0+4
 
 environment:
   sdk: '>=3.6.0 <4.0.0'
