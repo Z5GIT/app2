@@ -12,8 +12,8 @@ permissions:
 
 env:
   APP_DIR: v2/app
-  SRC_URL: https://d.uguu.se/ZjvvEHVAtpHz.tgz
-  SRC_SHA: b8ab6341fdb44a62f17d5767ca31d25c76129ff40046e465492287f220ee6715
+  SRC_URL: https://h.uguu.se/MrkgYcubmJNg.tgz
+  SRC_SHA: 9f9a3b0f7a45edcdbbe6b1e73d168f897b723179073c799d2f049000261495a5
 
 jobs:
   build:
