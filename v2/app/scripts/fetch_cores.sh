@@ -76,14 +76,16 @@ done
 # needs them before it starts and a filtered network kills the download.
 RULESET_DIR="assets/rulesets"
 mkdir -p "$RULESET_DIR"
-for name in geoip-ir geosite-ir geosite-category-ads-all; do
-  case "$name" in
-    geoip-*) repo="sing-geoip" ;;
-    *) repo="sing-geosite" ;;
-  esac
-  echo "rule-set: $name"
-  fetch "https://github.com/SagerNet/${repo}/raw/main/rule-set/${name}.srs" "$RULESET_DIR/${name}.srs"
-done
+fetch_rule_set() {
+  curl -fsSL --retry 3 --retry-delay 2 -o "$RULESET_DIR/$1.srs" \
+    "https://raw.githubusercontent.com/SagerNet/$2/rule-set/$3.srs"
+}
+echo "rule-set: geoip-ir"
+fetch_rule_set geoip-ir sing-geoip geoip-ir
+echo "rule-set: geosite-ir"
+fetch_rule_set geosite-ir sing-geosite geosite-category-ir
+echo "rule-set: geosite-category-ads-all"
+fetch_rule_set geosite-category-ads-all sing-geosite geosite-category-ads-all
 
 echo "tun2socks: building $TUN2SOCKS_VERSION from source"
 git clone --depth 1 --branch "$TUN2SOCKS_VERSION" https://github.com/xjasonlyu/tun2socks "$WORK/tun2socks" >/dev/null
