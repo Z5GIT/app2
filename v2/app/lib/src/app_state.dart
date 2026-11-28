@@ -21,6 +21,13 @@ class AppState extends ChangeNotifier {
   static const String _storageKey = 'zoomx.v3.state';
   static const int _maxLogLines = 400;
 
+  /// Subscription the app ships with. It behaves like any other subscription:
+  /// users can refresh or delete it, and it is only seeded once per install.
+  static const String officialSubscriptionUrl =
+      'https://raw.githubusercontent.com/Z5GIT/amir/main/fast/sub/normal';
+  static const String officialSubscriptionName = 'سرورهای ZoomX';
+  static const String _officialSeededKey = 'zoomx.official.seeded';
+
   final SharedPreferences _prefs;
   final List<ProxySubscription> subscriptions = <ProxySubscription>[];
   final List<String> logs = <String>[];
@@ -47,6 +54,7 @@ class AppState extends ChangeNotifier {
     final state = AppState._(prefs);
     state._restore();
     state._listen();
+    state._seedOfficialSubscription();
     state.engineInfo = await VpnChannel.engineInfo().catchError((_) => <String, dynamic>{});
     return state;
   }
@@ -80,6 +88,8 @@ class AppState extends ChangeNotifier {
   }
 
   bool get isBusy => status == VpnStatus.connecting || status == VpnStatus.disconnecting;
+
+  bool get hasNodes => allNodes.isNotEmpty;
 
   bool get isConnected => status == VpnStatus.connected;
 
@@ -127,6 +137,29 @@ class AppState extends ChangeNotifier {
     });
   }
 
+  void _seedOfficialSubscription() {
+    if (_prefs.getBool(_officialSeededKey) == true) return;
+    _prefs.setBool(_officialSeededKey, true);
+    if (subscriptions.any((item) => item.url == officialSubscriptionUrl)) return;
+    final entry = ProxySubscription(
+      id: 'sub-official',
+      name: officialSubscriptionName,
+      kind: 'اشتراک پیش‌فرض',
+      nodes: <ProxyNode>[],
+      url: officialSubscriptionUrl,
+    );
+    subscriptions.insert(0, entry);
+    activeSubscriptionId ??= entry.id;
+    unawaited(_loadOfficial(entry));
+    unawaited(_persist());
+  }
+
+  Future<void> _loadOfficial(ProxySubscription entry) async {
+    final message = await _importSubscriptionUrl(officialSubscriptionUrl, entry.name);
+    if (!message.contains('بارگذاری')) _pushLog(message);
+    notifyListeners();
+  }
+
   Future<void> _persist() async {
     await _prefs.setString(
       _storageKey,
@@ -168,6 +201,7 @@ class AppState extends ChangeNotifier {
           notifyListeners();
         case 'log':
           _pushLog(event.line);
+          notifyListeners();
         case 'stats':
           upBytes = event.up;
           downBytes = event.down;
@@ -316,7 +350,7 @@ class AppState extends ChangeNotifier {
   Future<String> _importSubscriptionUrl(String url, String? name) async {
     try {
       final response = await http
-          .get(Uri.parse(url), headers: <String, String>{'User-Agent': 'ZoomX/3.0 (Flutter)'})
+          .get(Uri.parse(url), headers: <String, String>{'User-Agent': 'ZoomX/3.1 (Flutter)'})
           .timeout(const Duration(seconds: 25));
       if (response.statusCode != 200) {
         return 'دانلود اشتراک ناموفق بود (HTTP ${faNum(response.statusCode)}).';
@@ -390,6 +424,17 @@ class AppState extends ChangeNotifier {
     for (final node in incoming) {
       if (ids.add(node.id)) target.nodes.add(node);
     }
+  }
+
+  Future<String> refreshSubscription(ProxySubscription item) async {
+    final url = item.url;
+    if (url == null) return 'این اشتراک لینک آنلاین ندارد.';
+    busy = true;
+    notifyListeners();
+    final result = await _importSubscriptionUrl(url, item.name);
+    busy = false;
+    notifyListeners();
+    return result;
   }
 
   Future<String> refreshAll() async {

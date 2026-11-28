@@ -11,6 +11,8 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.system.Os
+import android.system.OsConstants
 import io.flutter.plugin.common.EventChannel
 import java.io.File
 import java.io.InputStream
@@ -127,6 +129,9 @@ class ZoomXVpnService : VpnService() {
     private var statsThread: Thread? = null
 
     @Volatile
+    private var lastBridgeLine: String = ""
+
+    @Volatile
     private var running = false
 
     private var coreLabel = "sing-box"
@@ -193,14 +198,23 @@ class ZoomXVpnService : VpnService() {
             }
 
             emitState("connecting", "راه‌اندازی پل tun2socks…")
+            // tun2socks runs as its own process, so the TUN descriptor has to
+            // survive exec. Android marks most descriptors close-on-exec, which
+            // left the bridge with an unusable fd.
+            runCatching { Os.fcntlInt(descriptor.fileDescriptor, OsConstants.F_SETFD, 0) }
+            lastBridgeLine = ""
             val bridgeCommand = listOf(
                 bridgeBinary.absolutePath,
-                "-device",
+                "--device",
                 "fd://${descriptor.fd}",
-                "-proxy",
+                "--proxy",
                 "socks5://127.0.0.1:$SOCKS_PORT",
-                "-loglevel",
+                "--loglevel",
                 "info",
+                "--mtu",
+                mtu.toString(),
+                "--udp-timeout",
+                "5m",
             )
             val bridgeBuilder = ProcessBuilder(bridgeCommand)
             bridgeBuilder.directory(workDir)
@@ -209,9 +223,13 @@ class ZoomXVpnService : VpnService() {
             bridgeProcess = bridgeProc
             pipe(bridgeProc.inputStream, true)
 
-            Thread.sleep(900)
+            val bridgeDeadline = System.currentTimeMillis() + 4000
+            while (bridgeProc.isAlive && System.currentTimeMillis() < bridgeDeadline) {
+                Thread.sleep(150)
+            }
             if (!bridgeProc.isAlive) {
-                throw IllegalStateException("پل tun2socks اجرا نشد (fd نامعتبر یا معماری ناسازگار).")
+                val detail = lastBridgeLine.ifBlank { "بدون پیام خطا" }
+                throw IllegalStateException("پل tun2socks بالا نیامد: $detail")
             }
 
             startStats(core)
@@ -256,6 +274,7 @@ class ZoomXVpnService : VpnService() {
             runCatching {
                 stream.bufferedReader().forEachLine { line ->
                     if (line.isNotBlank()) {
+                        if (fromBridge) lastBridgeLine = line
                         emit(mapOf("type" to "log", "line" to if (fromBridge) "[tun2socks] $line" else line))
                     }
                 }
