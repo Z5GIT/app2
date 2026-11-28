@@ -24,7 +24,13 @@ Future<void> main() async {
   final state = await AppState.load();
   runApp(ZoomXApp(state: state));
   if (state.settings.autoConnect) {
-    unawaited(state.connect());
+    // The built-in subscription is fetched in the background, so auto-connect
+    // waits until there is actually a server to connect to.
+    unawaited(Future<void>.delayed(const Duration(seconds: 5), () {
+      if (state.settings.autoConnect && state.selectedNode != null && !state.isConnected) {
+        unawaited(state.connect());
+      }
+    }));
   }
 }
 
@@ -86,9 +92,24 @@ class _ZoomXHomePageState extends State<ZoomXHomePage> with TickerProviderStateM
       upperBound: 1.04,
     )..repeat(reverse: true);
     _state.addListener(_onStateChanged);
+    _syncAnimations();
+  }
+
+  void _syncAnimations() {
+    final enabled = _state.settings.animations;
+    if (enabled) {
+      if (!_mapAnimation.isAnimating) _mapAnimation.repeat();
+      if (!_powerAnimation.isAnimating) _powerAnimation.repeat(reverse: true);
+    } else {
+      if (_mapAnimation.isAnimating) _mapAnimation.stop();
+      if (_powerAnimation.isAnimating) _powerAnimation.stop();
+      _mapAnimation.value = .35;
+      _powerAnimation.value = 1;
+    }
   }
 
   void _onStateChanged() {
+    _syncAnimations();
     if (mounted) setState(() {});
   }
 
@@ -200,7 +221,7 @@ class _ZoomXHomePageState extends State<ZoomXHomePage> with TickerProviderStateM
                     _state.setAutomatic();
                     sheetSetState(() {});
                     Navigator.pop(context);
-                    _toast('انتخاب هوشمند فعال شد؛ نزدیک‌ترین سرور با کمترین تأخیر انتخاب می‌شود.');
+                    _toast('حالت خودکار روشن شد.');
                   },
                 ),
               ),
@@ -222,29 +243,31 @@ class _ZoomXHomePageState extends State<ZoomXHomePage> with TickerProviderStateM
                   separatorBuilder: (_, __) => const Divider(height: 1, color: _line, indent: 68),
                   itemBuilder: (context, index) {
                     final node = _state.activeNodes[index];
-                    final picked = !_state.automatic && node.id == _state.selectedNodeId;
                     return ListTile(
                       contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      onTap: () {
-                        Navigator.pop(context);
-                        _openNodeManager(node);
-                      },
-                      onLongPress: () async {
+                      onTap: () async {
                         await _state.selectNode(node);
                         if (context.mounted) Navigator.pop(context);
-                        _toast('سرور ${node.name} انتخاب شد.');
+                        _toast('سرور «${node.name}» انتخاب شد.');
                       },
                       leading: _FlagBubble(flag: node.flag),
                       title: Text(node.name, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                      subtitle: Text('${node.country}  ·  ${node.protocol}',
+                      subtitle: Text('${node.country} · ${node.protocol}',
                           style: const TextStyle(color: _muted, fontSize: 11)),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           _PingBadge(ping: node.ping),
-                          const SizedBox(width: 8),
-                          Icon(picked ? Icons.radio_button_checked_rounded : Icons.more_horiz_rounded,
-                              color: picked ? _blue : _muted, size: 21),
+                          const SizedBox(width: 4),
+                          IconButton(
+                            tooltip: 'جزئیات سرور',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () {
+                              Navigator.pop(context);
+                              _openNodeManager(node);
+                            },
+                            icon: const Icon(Icons.info_outline_rounded, size: 19, color: _muted),
+                          ),
                         ],
                       ),
                     );
@@ -330,7 +353,7 @@ class _ZoomXHomePageState extends State<ZoomXHomePage> with TickerProviderStateM
                 onTap: () {
                   _state.selectNode(node);
                   Navigator.pop(context);
-                  _toast('سرور ${node.name} انتخاب شد.');
+                  _toast('سرور «${node.name}» انتخاب شد.');
                 },
               ),
               const SizedBox(height: 9),
@@ -427,7 +450,7 @@ class _ZoomXHomePageState extends State<ZoomXHomePage> with TickerProviderStateM
                         ],
                       ),
                       const Spacer(),
-                      _RoundIconButton(icon: Icons.person_rounded, onTap: _openAccount, tooltip: 'حساب کاربری'),
+                      _RoundIconButton(icon: Icons.person_rounded, onTap: _openAccount, tooltip: 'اشتراک‌ها'),
                     ],
                   ),
                 ),
@@ -470,10 +493,10 @@ class _ZoomXHomePageState extends State<ZoomXHomePage> with TickerProviderStateM
                             const SizedBox(height: 7),
                             Text(
                               selected == null
-                                  ? 'برای شروع، یک اشتراک یا لینک کانفیگ اضافه کن'
+                                  ? 'برای شروع یک اشتراک اضافه کن'
                                   : _state.automatic
-                                      ? 'انتخاب هوشمند · ${selected.name}'
-                                      : 'سرور انتخاب‌شده · ${selected.name}',
+                                      ? 'خودکار: ${selected.name}'
+                                      : 'انتخاب دستی: ${selected.name}',
                               textAlign: TextAlign.center,
                               style: const TextStyle(color: _muted, fontSize: 12),
                             ),
@@ -495,7 +518,7 @@ class _ZoomXHomePageState extends State<ZoomXHomePage> with TickerProviderStateM
                               _SmallNote(
                                 text: _state.status == VpnStatus.error && _state.statusMessage.isNotEmpty
                                     ? _state.statusMessage
-                                    : 'هستهٔ محلی · ${_state.engineSummary}',
+                                    : _state.engineSummary,
                               ),
                           ],
                         ),
@@ -504,15 +527,20 @@ class _ZoomXHomePageState extends State<ZoomXHomePage> with TickerProviderStateM
                   ),
                 ),
                 _HomeInfoPanel(
-                  subscriptionName: _state.activeSubscription?.name ?? 'بدون اشتراک',
-                  serverTitle: selected?.name ?? 'سروری انتخاب نشده',
-                  serverSubtitle: _state.activeSubscription == null
-                      ? 'برای افزودن اشتراک، حساب کاربری را باز کن'
-                      : '${faNum(_state.activeNodes.length)} کانفیگ · ${_state.automatic ? 'انتخاب خودکار' : 'انتخاب دستی'}',
-                  quota: _state.activeSubscription?.quota ?? 'اطلاعات حجم موجود نیست',
+                  subscription: _state.activeSubscription,
+                  serverTitle: selected?.name ?? 'سرور انتخاب نشده',
+                  serverSubtitle: _state.activeNodes.isEmpty
+                      ? 'هیچ سروری بارگذاری نشده'
+                      : '${faNum(_state.activeNodes.length)} سرور · ${_state.automatic ? 'انتخاب خودکار' : 'انتخاب دستی'}',
+                  busy: _state.busy,
                   onServerTap: _showServers,
-                  onQuotaTap: _openAccount,
-                  onSubscriptionTap: _openAccount,
+                  onAccountTap: _openAccount,
+                  onRefresh: () async {
+                    final sub = _state.activeSubscription;
+                    if (sub == null) return;
+                    final message = await _state.refreshSubscription(sub);
+                    _toast(message);
+                  },
                 ),
                 const SizedBox(height: 12),
               ],
@@ -585,9 +613,8 @@ class _AccountScreenState extends State<AccountScreen> {
       context: context,
       builder: (dialogContext) => _DarkDialog(
         title: 'افزودن اشتراک یا کانفیگ',
-        description: 'آدرس لینک اشتراک (http/https) یا خودِ لینک کانفیگ '
-            '(vless، vmess، trojan، ss، hysteria2، tuic) را وارد کن. '
-            'محتوای base64 هم پذیرفته می‌شود.',
+        description: 'لینک اشتراک (http/https) یا خود لینک کانفیگ را بچسبان: '
+            'vless، vmess، trojan، ss، hysteria2 یا tuic. متن base64 هم قبول است.',
         content: TextField(
           controller: controller,
           autofocus: true,
@@ -631,7 +658,7 @@ class _AccountScreenState extends State<AccountScreen> {
       context: context,
       builder: (dialogContext) => _DarkDialog(
         title: 'حذف اشتراک؟',
-        description: '«${subscription.name}» و ${faNum(subscription.nodes.length)} کانفیگ آن از دستگاه حذف می‌شوند.',
+        description: '«${subscription.name}» و ${faNum(subscription.nodes.length)} سرور آن از گوشی پاک می‌شوند.',
         primaryLabel: 'حذف',
         danger: true,
         onPrimary: () {
@@ -648,7 +675,7 @@ class _AccountScreenState extends State<AccountScreen> {
       context: context,
       builder: (dialogContext) => _DarkDialog(
         title: 'افزودن کانفیگ به این اشتراک',
-        description: 'لینک کانفیگ یا متن base64 را وارد کن.',
+        description: 'لینک کانفیگ یا متن base64 را بچسبان.',
         content: TextField(
           controller: controller,
           autofocus: true,
@@ -738,14 +765,14 @@ class _AccountScreenState extends State<AccountScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            _PageHeader(title: 'حساب کاربری', onBack: () => Navigator.pop(context)),
+            _PageHeader(title: 'اشتراک‌ها', onBack: () => Navigator.pop(context)),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                 children: [
                   _ProfileCard(
                     title: 'حساب محلی ZoomX',
-                    subtitle: 'اشتراک‌ها فقط روی همین دستگاه ذخیره می‌شوند',
+                    subtitle: 'اشتراک‌ها روی همین گوشی می‌مانند و جایی فرستاده نمی‌شوند',
                   ),
                   const SizedBox(height: 18),
                   Row(
@@ -798,6 +825,10 @@ class _AccountScreenState extends State<AccountScreen> {
                           onDelete: () => _deleteSubscription(subscription),
                           onAddNode: () => _addNodeDialog(subscription),
                           onNodeTap: _openNode,
+                          onRefresh: () async {
+                            final message = await _state.refreshSubscription(subscription);
+                            _notice(message);
+                          },
                         ),
                       )),
                   _PrimaryButton(
@@ -877,7 +908,7 @@ class _AccountScreenState extends State<AccountScreen> {
                       _SettingValueRow(
                         icon: Icons.article_rounded,
                         iconColor: _purple,
-                        title: 'گزارش هسته',
+                        title: 'گزارش اتصال',
                         value: '${faNum(_state.logs.length)} خط',
                         onTap: () => showLogsSheet(context, _state),
                       ),
@@ -885,15 +916,15 @@ class _AccountScreenState extends State<AccountScreen> {
                         icon: Icons.info_rounded,
                         iconColor: const Color(0xFF8792A4),
                         title: 'دربارهٔ ZoomX',
-                        value: 'نسخهٔ ۳.۰',
+                        value: 'نسخهٔ ۳.۱',
                         onTap: () => showAboutDialog(
                           context: context,
                           applicationName: 'ZoomX',
-                          applicationVersion: '3.0.0 (build 3)',
+                          applicationVersion: '3.1.0 (build 4)',
                           children: <Widget>[
-                            Text('هستهː ${_state.engineSummary}', style: const TextStyle(fontSize: 12)),
+                            Text('هسته‌ها: ${_state.engineSummary}', style: const TextStyle(fontSize: 12)),
                             const SizedBox(height: 6),
-                            Text('معماری دستگاهː ${_state.engineInfo['abi'] ?? '—'}',
+                            Text('معماری دستگاه: ${_state.engineInfo['abi'] ?? 'نامشخص'}',
                                 style: const TextStyle(fontSize: 12)),
                           ],
                         ),
@@ -902,8 +933,8 @@ class _AccountScreenState extends State<AccountScreen> {
                   ),
                   const SizedBox(height: 16),
                   const _SmallNote(
-                    text: 'اشتراک‌ها و کانفیگ‌ها محلی ذخیره می‌شوند؛ اتصال از طریق VpnService اندروید و هستهٔ '
-                        'bundled انجام می‌شود.',
+                    text: 'اشتراک‌ها و تنظیمات روی خود گوشی ذخیره می‌شوند. اتصال از طریق VpnService اندروید '
+                        'و هستهٔ همراه برنامه انجام می‌شود.',
                   ),
                 ],
               ),
@@ -1024,12 +1055,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       title: 'زبان برنامه',
                       value: 'فارسی',
                     ),
-                    const _StaticSettingRow(
-                      icon: Icons.palette_rounded,
-                      iconColor: _purple,
-                      title: 'رنگ تأکیدی',
-                      value: 'آبی',
-                    ),
                   ]),
                   const SizedBox(height: 20),
                   const _SectionTitle('عیب‌یابی'),
@@ -1038,7 +1063,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _SettingValueRow(
                       icon: Icons.article_rounded,
                       iconColor: _purple,
-                      title: 'گزارش زندهٔ هسته',
+                      title: 'گزارش زندهٔ اتصال',
                       value: '${faNum(_state.logs.length)} خط',
                       onTap: () => showLogsSheet(context, _state),
                     ),
@@ -1052,13 +1077,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       icon: Icons.info_rounded,
                       iconColor: const Color(0xFF8792A4),
                       title: 'نسخه',
-                      value: '3.0.0 (build 3)',
+                      value: '3.1.0 (build 4)',
                       onTap: () {},
                     ),
                   ]),
                   const SizedBox(height: 18),
                   const _SmallNote(
-                    text: 'هسته‌ها به‌صورت باینری در APK قرار دارند و بدون تنظیم اضافه اجرا می‌شوند.',
+                    text: 'هسته‌ها به‌صورت باینری در APK هستند و بدون تنظیم اضافه اجرا می‌شوند.',
                   ),
                 ],
               ),
@@ -1075,8 +1100,9 @@ void showLogsSheet(BuildContext context, AppState state) {
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (sheetContext) => StatefulBuilder(
-      builder: (context, sheetSetState) => _SheetShell(
+    builder: (sheetContext) => AnimatedBuilder(
+      animation: state,
+      builder: (context, _) => _SheetShell(
         height: MediaQuery.of(context).size.height * .8,
         child: Column(
           children: [
@@ -1086,7 +1112,7 @@ void showLogsSheet(BuildContext context, AppState state) {
               child: Row(
                 children: [
                   const Expanded(
-                    child: Text('گزارش هسته', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
+                    child: Text('گزارش اتصال', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w900)),
                   ),
                   _TinyAction(
                     icon: Icons.copy_rounded,
@@ -1097,10 +1123,7 @@ void showLogsSheet(BuildContext context, AppState state) {
                   _TinyAction(
                     icon: Icons.delete_sweep_rounded,
                     label: 'پاک‌سازی',
-                    onTap: () {
-                      state.clearLogs();
-                      sheetSetState(() {});
-                    },
+                    onTap: state.clearLogs,
                   ),
                 ],
               ),
@@ -1108,7 +1131,7 @@ void showLogsSheet(BuildContext context, AppState state) {
             Expanded(
               child: state.logs.isEmpty
                   ? const Center(
-                      child: Text('هنوز گزارشی ثبت نشده است.', style: TextStyle(color: _muted, fontSize: 12)),
+                      child: Text('هنوز چیزی ثبت نشده است.', style: TextStyle(color: _muted, fontSize: 12)),
                     )
                   : ListView.builder(
                       padding: const EdgeInsets.fromLTRB(14, 0, 14, 20),
