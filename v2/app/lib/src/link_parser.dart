@@ -22,10 +22,14 @@ class LinkParser {
   }
 
   static String? _b64(String input) {
-    var text = input.replaceAll('-', '+').replaceAll('_', '/').replaceAll(RegExp(r'\s'), '');
+    var text = input
+        .replaceAll('-', '+')
+        .replaceAll('_', '/')
+        .replaceAll(RegExp(r'\s'), '');
     if (text.isEmpty) return null;
     final remainder = text.length % 4;
-    if (remainder != 0) text = text.padRight(text.length + (4 - remainder), '=');
+    if (remainder != 0)
+      text = text.padRight(text.length + (4 - remainder), '=');
     try {
       return utf8.decode(base64Decode(text));
     } catch (_) {
@@ -41,7 +45,8 @@ class LinkParser {
       if (index < 0) {
         result[_dec(part).toLowerCase()] = '';
       } else {
-        result[_dec(part.substring(0, index)).toLowerCase()] = _dec(part.substring(index + 1));
+        result[_dec(part.substring(0, index)).toLowerCase()] =
+            _dec(part.substring(index + 1));
       }
     }
     return result;
@@ -91,7 +96,8 @@ class LinkParser {
       case 'hysteria2':
       case 'hy2':
       case 'tuic':
-        return _parseUriStyle(scheme == 'hy2' ? 'hysteria2' : scheme, rest, fallbackName);
+        return _parseUriStyle(
+            scheme == 'hy2' ? 'hysteria2' : scheme, rest, fallbackName);
       case 'vmess':
         return _parseVmess(rest, fallbackName);
       case 'ss':
@@ -101,7 +107,8 @@ class LinkParser {
     }
   }
 
-  static ProxyNode? _parseUriStyle(String type, String rest, String? fallbackName) {
+  static ProxyNode? _parseUriStyle(
+      String type, String rest, String? fallbackName) {
     var body = rest;
     var name = '';
     final hashIndex = body.lastIndexOf('#');
@@ -132,13 +139,19 @@ class LinkParser {
       }
     }
 
-    final network = (params['type'] ?? 'tcp').toLowerCase().replaceAll('h2', 'http');
-    final defaultSecurity = (type == 'trojan' || type == 'hysteria2' || type == 'tuic') ? 'tls' : 'none';
+    final network =
+        (params['type'] ?? 'tcp').toLowerCase().replaceAll('h2', 'http');
+    final defaultSecurity =
+        (type == 'trojan' || type == 'hysteria2' || type == 'tuic')
+            ? 'tls'
+            : 'none';
     final security = (params['security'] ?? defaultSecurity).toLowerCase();
 
     return ProxyNode(
       id: _nodeId(type, hostPort.host, hostPort.port, credential),
-      name: name.isEmpty ? (fallbackName ?? '${hostPort.host}:${hostPort.port}') : name,
+      name: name.isEmpty
+          ? (fallbackName ?? '${hostPort.host}:${hostPort.port}')
+          : name,
       type: type,
       host: hostPort.host,
       port: hostPort.port,
@@ -150,12 +163,16 @@ class LinkParser {
       hostHeader: params['host']?.split(',').first,
       path: params['path'],
       serviceName: params['servicename'],
-      alpn: (params['alpn'] ?? '').split(',').where((item) => item.isNotEmpty).toList(),
+      alpn: (params['alpn'] ?? '')
+          .split(',')
+          .where((item) => item.isNotEmpty)
+          .toList(),
       fingerprint: params['fp'],
       publicKey: params['pbk'],
       shortId: params['sid'],
       flow: params['flow'],
-      allowInsecure: params['allowinsecure'] == '1' || params['insecure'] == '1',
+      allowInsecure:
+          params['allowinsecure'] == '1' || params['insecure'] == '1',
       obfs: params['obfs'],
       obfsPassword: params['obfs-password'],
       congestionControl: params['congestion_control'],
@@ -179,7 +196,8 @@ class LinkParser {
     final port = int.tryParse('${json['port'] ?? ''}') ?? 0;
     final uuid = '${json['id'] ?? ''}';
     if (host.isEmpty || port <= 0 || uuid.isEmpty) return null;
-    final network = '${json['net'] ?? 'tcp'}'.toLowerCase().replaceAll('h2', 'http');
+    final network =
+        '${json['net'] ?? 'tcp'}'.toLowerCase().replaceAll('h2', 'http');
     final tls = '${json['tls'] ?? ''}'.toLowerCase();
     final name = '${json['ps'] ?? ''}'.trim();
     return ProxyNode(
@@ -192,10 +210,15 @@ class LinkParser {
       network: network,
       security: tls == 'tls' || tls == 'reality' ? tls : 'none',
       sni: '${json['sni'] ?? ''}'.isEmpty ? null : '${json['sni']}',
-      hostHeader: '${json['host'] ?? ''}'.isEmpty ? null : '${json['host']}'.split(',').first,
+      hostHeader: '${json['host'] ?? ''}'.isEmpty
+          ? null
+          : '${json['host']}'.split(',').first,
       path: '${json['path'] ?? ''}'.isEmpty ? null : '${json['path']}',
       serviceName: '${json['path'] ?? ''}'.isEmpty ? null : '${json['path']}',
-      alpn: '${json['alpn'] ?? ''}'.split(',').where((item) => item.isNotEmpty).toList(),
+      alpn: '${json['alpn'] ?? ''}'
+          .split(',')
+          .where((item) => item.isNotEmpty)
+          .toList(),
       fingerprint: '${json['fp'] ?? ''}'.isEmpty ? null : '${json['fp']}',
       sourceLink: 'vmess://$rest',
     );
@@ -224,7 +247,9 @@ class LinkParser {
       password = decoded.substring(separator + 1);
       return ProxyNode(
         id: _nodeId('shadowsocks', hostPort.host, hostPort.port, password),
-        name: name.isEmpty ? (fallbackName ?? '${hostPort.host}:${hostPort.port}') : name,
+        name: name.isEmpty
+            ? (fallbackName ?? '${hostPort.host}:${hostPort.port}')
+            : name,
         type: 'shadowsocks',
         host: hostPort.host,
         port: hostPort.port,
@@ -247,7 +272,9 @@ class LinkParser {
     password = userInfo.substring(separator + 1);
     return ProxyNode(
       id: _nodeId('shadowsocks', hostPort.host, hostPort.port, password),
-      name: name.isEmpty ? (fallbackName ?? '${hostPort.host}:${hostPort.port}') : name,
+      name: name.isEmpty
+          ? (fallbackName ?? '${hostPort.host}:${hostPort.port}')
+          : name,
       type: 'shadowsocks',
       host: hostPort.host,
       port: hostPort.port,
@@ -258,7 +285,8 @@ class LinkParser {
   }
 
   /// Parses the body returned by a subscription URL.
-  static ParsedSubscription parseSubscription(String body, {Map<String, String> headers = const {}}) {
+  static ParsedSubscription parseSubscription(String body,
+      {Map<String, String> headers = const {}}) {
     String? quota;
     for (final entry in headers.entries) {
       if (entry.key.toLowerCase() == 'subscription-userinfo') {
@@ -268,7 +296,8 @@ class LinkParser {
     }
 
     var text = body.trim();
-    if (text.isEmpty) return ParsedSubscription(nodes: const [], quotaRaw: quota);
+    if (text.isEmpty)
+      return ParsedSubscription(nodes: const [], quotaRaw: quota);
 
     if (!text.contains('://')) {
       final decoded = _b64(text);

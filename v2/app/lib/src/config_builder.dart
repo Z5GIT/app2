@@ -3,6 +3,9 @@ import 'models.dart';
 /// Local ports used between the core, the tun2socks bridge and the UI.
 class CorePorts {
   static const int socks = 2080;
+
+  /// Plain HTTP proxy inbound. The app talks to it to learn its tunneled IP.
+  static const int http = 2081;
   static const int clashApi = 9090;
   static const int xrayApi = 10085;
 }
@@ -55,6 +58,12 @@ Map<String, dynamic> buildSingBoxConfig({
         'listen_port': CorePorts.socks,
         'users': <Map<String, dynamic>>[],
       },
+      <String, dynamic>{
+        'type': 'http',
+        'tag': 'http-in',
+        'listen': '127.0.0.1',
+        'listen_port': CorePorts.http,
+      },
     ],
     'outbounds': <Map<String, dynamic>>[
       _singBoxOutbound(node),
@@ -90,7 +99,10 @@ Map<String, dynamic> _singBoxTls(ProxyNode node) {
   };
   if (node.alpn.isNotEmpty) tls['alpn'] = node.alpn;
   if (node.fingerprint != null && node.fingerprint!.isNotEmpty) {
-    tls['utls'] = <String, dynamic>{'enabled': true, 'fingerprint': node.fingerprint};
+    tls['utls'] = <String, dynamic>{
+      'enabled': true,
+      'fingerprint': node.fingerprint
+    };
   }
   if (node.security == 'reality' && (node.publicKey ?? '').isNotEmpty) {
     tls['reality'] = <String, dynamic>{
@@ -163,7 +175,8 @@ Map<String, dynamic> _singBoxOutbound(ProxyNode node) {
       if ((node.congestionControl ?? '').isNotEmpty) {
         outbound['congestion_control'] = node.congestionControl;
       }
-      if ((node.udpRelayMode ?? '').isNotEmpty) outbound['udp_relay_mode'] = node.udpRelayMode;
+      if ((node.udpRelayMode ?? '').isNotEmpty)
+        outbound['udp_relay_mode'] = node.udpRelayMode;
   }
 
   if (node.type != 'shadowsocks' && node.usesTls) {
@@ -203,6 +216,13 @@ Map<String, dynamic> buildXrayConfig({
         'settings': <String, dynamic>{'auth': 'noauth', 'udp': true},
       },
       <String, dynamic>{
+        'tag': 'http-in',
+        'listen': '127.0.0.1',
+        'port': CorePorts.http,
+        'protocol': 'http',
+        'settings': <String, dynamic>{},
+      },
+      <String, dynamic>{
         'tag': 'api',
         'listen': '127.0.0.1',
         'port': CorePorts.xrayApi,
@@ -234,8 +254,14 @@ Map<String, dynamic> buildXrayConfig({
 
 Map<String, dynamic> _xrayStream(ProxyNode node) {
   final stream = <String, dynamic>{
-    'network': node.network == 'grpc' ? 'grpc' : (node.network == 'ws' ? 'ws' : (node.network == 'http' ? 'http' : 'tcp')),
-    'security': node.security == 'reality' ? 'reality' : (node.usesTls ? 'tls' : 'none'),
+    'network': node.network == 'grpc'
+        ? 'grpc'
+        : (node.network == 'ws'
+            ? 'ws'
+            : (node.network == 'http' ? 'http' : 'tcp')),
+    'security': node.security == 'reality'
+        ? 'reality'
+        : (node.usesTls ? 'tls' : 'none'),
   };
   if (node.security == 'reality') {
     stream['realitySettings'] = <String, dynamic>{
@@ -256,10 +282,13 @@ Map<String, dynamic> _xrayStream(ProxyNode node) {
   if (node.network == 'ws') {
     stream['wsSettings'] = <String, dynamic>{
       'path': node.path ?? '/',
-      if ((node.hostHeader ?? '').isNotEmpty) 'headers': <String, String>{'Host': node.hostHeader!},
+      if ((node.hostHeader ?? '').isNotEmpty)
+        'headers': <String, String>{'Host': node.hostHeader!},
     };
   } else if (node.network == 'grpc') {
-    stream['grpcSettings'] = <String, dynamic>{'serviceName': node.serviceName ?? node.path ?? ''};
+    stream['grpcSettings'] = <String, dynamic>{
+      'serviceName': node.serviceName ?? node.path ?? ''
+    };
   } else if (node.network == 'http') {
     stream['httpSettings'] = <String, dynamic>{
       'host': <String>[node.hostHeader ?? node.host],
@@ -297,7 +326,11 @@ Map<String, dynamic> _xrayOutbound(ProxyNode node) {
             'address': node.host,
             'port': node.port,
             'users': <Map<String, dynamic>>[
-              <String, dynamic>{'id': node.credential, 'alterId': 0, 'security': 'auto'},
+              <String, dynamic>{
+                'id': node.credential,
+                'alterId': 0,
+                'security': 'auto'
+              },
             ],
           },
         ],
@@ -306,7 +339,11 @@ Map<String, dynamic> _xrayOutbound(ProxyNode node) {
       outbound['protocol'] = 'trojan';
       outbound['settings'] = <String, dynamic>{
         'servers': <Map<String, dynamic>>[
-          <String, dynamic>{'address': node.host, 'port': node.port, 'password': node.credential},
+          <String, dynamic>{
+            'address': node.host,
+            'port': node.port,
+            'password': node.credential
+          },
         ],
       };
     case 'shadowsocks':
@@ -327,9 +364,28 @@ Map<String, dynamic> _xrayOutbound(ProxyNode node) {
 }
 
 /// Which engine can run this node with the current preference.
-CoreKind resolveCore(ProxyNode node, AppSettings settings) {
-  if (settings.core == CoreKind.xray && node.supportsXray) return CoreKind.xray;
-  return CoreKind.singBox;
+///
+/// `auto` looks at the config itself: the protocols that only sing-box speaks
+/// (Hysteria2/TUIC) always use sing-box, as do configs that need the rule-sets
+/// bundled for sing-box. Everything else prefers Xray when it is installed,
+/// because it starts faster for VLESS/VMess/Trojan/Shadowsocks.
+CoreKind resolveCore(ProxyNode node, AppSettings settings,
+    {bool xrayAvailable = true}) {
+  switch (settings.core) {
+    case CoreKind.xray:
+      return node.supportsXray && xrayAvailable
+          ? CoreKind.xray
+          : CoreKind.singBox;
+    case CoreKind.singBox:
+      return CoreKind.singBox;
+    case CoreKind.auto:
+      if (!xrayAvailable) return CoreKind.singBox;
+      if (!node.supportsXray) return CoreKind.singBox;
+      // The bundled geo rule-sets are sing-box binaries, so routing rules that
+      // depend on them cannot run on Xray.
+      if (settings.directIran || settings.adBlock) return CoreKind.singBox;
+      return CoreKind.xray;
+  }
 }
 
 /// Builds the config document for the resolved engine, serialised as JSON text.
@@ -341,7 +397,8 @@ String buildConfigFor(
 }) {
   final map = core == CoreKind.xray
       ? buildXrayConfig(node: node, settings: settings)
-      : buildSingBoxConfig(node: node, settings: settings, ruleSetDir: ruleSetDir);
+      : buildSingBoxConfig(
+          node: node, settings: settings, ruleSetDir: ruleSetDir);
   return const JsonEncoderPretty().convert(map);
 }
 
@@ -355,7 +412,8 @@ class JsonEncoderPretty {
     final endPad = '  ' * depth;
     if (value is Map) {
       if (value.isEmpty) return '{}';
-      final entries = value.entries.map((entry) => '$pad"${entry.key}": ${_encode(entry.value, depth + 1)}');
+      final entries = value.entries.map(
+          (entry) => '$pad"${entry.key}": ${_encode(entry.value, depth + 1)}');
       return '{\n${entries.join(',\n')}\n$endPad}';
     }
     if (value is List) {

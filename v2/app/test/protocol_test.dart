@@ -36,7 +36,8 @@ void main() {
       'host': 'nl.example.com',
       'tls': 'tls',
     });
-    final node = LinkParser.parseLink('vmess://${base64Encode(utf8.encode(payload))}');
+    final node =
+        LinkParser.parseLink('vmess://${base64Encode(utf8.encode(payload))}');
 
     expect(node, isNotNull);
     expect(node!.type, 'vmess');
@@ -47,8 +48,11 @@ void main() {
   });
 
   test('parses a shadowsocks SIP002 link', () {
-    final userInfo = base64Url.encode(utf8.encode('aes-256-gcm:secretpass')).replaceAll('=', '');
-    final node = LinkParser.parseLink('ss://$userInfo@ss.example.com:8388#Netherlands');
+    final userInfo = base64Url
+        .encode(utf8.encode('aes-256-gcm:secretpass'))
+        .replaceAll('=', '');
+    final node =
+        LinkParser.parseLink('ss://$userInfo@ss.example.com:8388#Netherlands');
 
     expect(node, isNotNull);
     expect(node!.type, 'shadowsocks');
@@ -63,7 +67,8 @@ void main() {
       'tuic://uuid-1:pwd@tuic.example.com:8443?sni=tuic.example.com#Tuic',
     ));
     final parsed = LinkParser.parseSubscription(body, headers: <String, String>{
-      'subscription-userinfo': 'upload=10; download=20; total=100; expire=1900000000',
+      'subscription-userinfo':
+          'upload=10; download=20; total=100; expire=1900000000',
     });
 
     expect(parsed.nodes.length, 2);
@@ -89,14 +94,16 @@ void main() {
   });
 
   test('builds xray outbound for vless', () {
-    final node = LinkParser.parseLink('vless://uuid-value@example.com:443?security=tls&sni=example.com#DE')!;
+    final node = LinkParser.parseLink(
+        'vless://uuid-value@example.com:443?security=tls&sni=example.com#DE')!;
     final config = buildXrayConfig(node: node, settings: AppSettings());
 
     final outbounds = config['outbounds'] as List<dynamic>;
     final proxy = outbounds.first as Map<String, dynamic>;
     expect(proxy['protocol'], 'vless');
     final settings = proxy['settings'] as Map<String, dynamic>;
-    final vnext = (settings['vnext'] as List<dynamic>).first as Map<String, dynamic>;
+    final vnext =
+        (settings['vnext'] as List<dynamic>).first as Map<String, dynamic>;
     expect(vnext['address'], 'example.com');
     expect(proxy.containsKey('streamSettings'), isTrue);
   });

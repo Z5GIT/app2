@@ -19,6 +19,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.Socket
 import java.net.URL
+import java.util.concurrent.TimeUnit
 
 /**
  * Real VpnService backed by the bundled proxy engines.
@@ -173,11 +174,19 @@ class ZoomXVpnService : VpnService() {
                 val configPath = intent.getStringExtra("configPath")
                 coreLabel = if (intent.getStringExtra("core") == "xray") "Xray" else "sing-box"
                 val mtu = intent.getIntExtra("mtu", 1500)
-                startForeground(NOTIFICATION_ID, buildNotification("در حال اتصال…"))
+                // Automatic mode restarts the session to move to a faster server.
+                // The old core has to release port 2080 before the new one binds,
+                // so the running processes are stopped (and waited for) first.
+                val restarting = running
+                startForeground(NOTIFICATION_ID, buildNotification(if (restarting) "در حال تغییر سرور…" else "در حال اتصال…"))
                 if (configPath == null) {
                     emitState("error", "فایل تنظیمات هسته پیدا نشد.")
                     shutdown("")
                     return START_NOT_STICKY
+                }
+                if (restarting) {
+                    emitState("connecting", "تغییر سرور…")
+                    stopProcesses()
                 }
                 Thread { connect(configPath, intent.getStringExtra("core") ?: "singBox", mtu) }.start()
             }
@@ -422,18 +431,30 @@ class ZoomXVpnService : VpnService() {
     }
 
     private fun shutdownInternal() {
-        running = false
+        stopProcesses()
         instance = null
-        runCatching { statsThread?.interrupt() }
-        statsThread = null
-        runCatching { bridgeProcess?.destroy() }
-        bridgeProcess = null
-        runCatching { coreProcess?.destroy() }
-        coreProcess = null
-        runCatching { tun?.close() }
-        tun = null
         runCatching { stopForeground(true) }
         runCatching { stopSelf() }
+    }
+
+    /**
+     * Stops the tunnel processes but keeps the foreground service alive, so a
+     * new session can take over the same ports without a visible disconnect.
+     */
+    private fun stopProcesses() {
+        running = false
+        runCatching { statsThread?.interrupt() }
+        statsThread = null
+        val bridge = bridgeProcess
+        bridgeProcess = null
+        runCatching { bridge?.destroy() }
+        runCatching { bridge?.waitFor(1500, TimeUnit.MILLISECONDS) }
+        val core = coreProcess
+        coreProcess = null
+        runCatching { core?.destroy() }
+        runCatching { core?.waitFor(2000, TimeUnit.MILLISECONDS) }
+        runCatching { tun?.close() }
+        tun = null
     }
 
     override fun onRevoke() {

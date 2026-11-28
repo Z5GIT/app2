@@ -21,7 +21,8 @@ class VpnChannel {
   static const MethodChannel _methods = MethodChannel('zoomx/vpn');
   static const EventChannel _events = EventChannel('zoomx/vpn/events');
 
-  static Stream<VpnEvent> get events => _events.receiveBroadcastStream().map((raw) {
+  static Stream<VpnEvent> get events =>
+      _events.receiveBroadcastStream().map((raw) {
         if (raw is Map) {
           final map = Map<String, dynamic>.from(raw);
           return VpnEvent(type: '${map['type'] ?? 'unknown'}', data: map);
@@ -34,19 +35,24 @@ class VpnChannel {
     required String core,
     required int mtu,
   }) async {
-    final result = await _methods.invokeMethod<Map<dynamic, dynamic>>('start', <String, dynamic>{
+    final result = await _methods
+        .invokeMethod<Map<dynamic, dynamic>>('start', <String, dynamic>{
       'config': configJson,
       'core': core,
       'mtu': mtu,
     });
-    return result == null ? <String, dynamic>{} : Map<String, dynamic>.from(result);
+    return result == null
+        ? <String, dynamic>{}
+        : Map<String, dynamic>.from(result);
   }
 
   static Future<void> stop() => _methods.invokeMethod<void>('stop');
 
   static Future<Map<String, dynamic>> status() async {
     final result = await _methods.invokeMethod<Map<dynamic, dynamic>>('status');
-    return result == null ? <String, dynamic>{} : Map<String, dynamic>.from(result);
+    return result == null
+        ? <String, dynamic>{}
+        : Map<String, dynamic>.from(result);
   }
 
   /// Path of the bundled sing-box rule-sets, or null when they are missing.
@@ -60,7 +66,10 @@ class VpnChannel {
 
   /// Returns the ABIs the packaged native cores support on this device.
   static Future<Map<String, dynamic>> engineInfo() async {
-    final result = await _methods.invokeMethod<Map<dynamic, dynamic>>('engineInfo');
-    return result == null ? <String, dynamic>{} : Map<String, dynamic>.from(result);
+    final result =
+        await _methods.invokeMethod<Map<dynamic, dynamic>>('engineInfo');
+    return result == null
+        ? <String, dynamic>{}
+        : Map<String, dynamic>.from(result);
   }
 }

@@ -1,9 +1,13 @@
 import 'dart:convert';
 
 /// Which proxy engine (bundled native binary) should run the tunnel.
+///
+/// [auto] inspects the selected config and the enabled features and picks the
+/// engine that can actually run it; see [resolveCore].
 enum CoreKind {
+  auto('خودکار'),
   singBox('sing-box'),
-  xray('xray');
+  xray('Xray');
 
   const CoreKind(this.label);
 
@@ -11,7 +15,7 @@ enum CoreKind {
 
   static CoreKind fromName(String? name) => CoreKind.values.firstWhere(
         (kind) => kind.name == name,
-        orElse: () => CoreKind.singBox,
+        orElse: () => CoreKind.auto,
       );
 }
 
@@ -297,7 +301,8 @@ const _nameHints = <String, String>{
 
 String _twoLetterCode(String text) {
   final lower = text.toLowerCase();
-  final emoji = RegExp(r'[\u{1F1E6}-\u{1F1FF}]{2}', unicode: true).firstMatch(text);
+  final emoji =
+      RegExp(r'[\u{1F1E6}-\u{1F1FF}]{2}', unicode: true).firstMatch(text);
   if (emoji != null) {
     final runes = emoji.group(0)!.runes.toList();
     final first = String.fromCharCode(runes[0] - 0x1F1E6 + 0x61);
@@ -316,7 +321,30 @@ String _twoLetterCode(String text) {
 
 String flagForName(String name) => _codeFlags[_twoLetterCode(name)] ?? '🌐';
 
-String countryForName(String name) => _countryNames[_twoLetterCode(name)] ?? 'نامشخص';
+String countryForName(String name) =>
+    _countryNames[_twoLetterCode(name)] ?? 'نامشخص';
+
+/// Flag emoji for an ISO 3166-1 alpha-2 code such as `IR`.
+String flagForCode(String? code) {
+  final key = (code ?? '').toLowerCase();
+  final known = _codeFlags[key];
+  if (known != null) return known;
+  if (key.length != 2) return '🌐';
+  final first = key.codeUnitAt(0);
+  final second = key.codeUnitAt(1);
+  if (first < 0x61 || first > 0x7A || second < 0x61 || second > 0x7A)
+    return '🌐';
+  return String.fromCharCodes(
+      <int>[0x1F1E6 + first - 0x61, 0x1F1E6 + second - 0x61]);
+}
+
+/// Persian country name for an ISO 3166-1 alpha-2 code, falling back to [raw].
+String countryForCode(String? code, {String? raw}) {
+  final name = _countryNames[(code ?? '').toLowerCase()];
+  if (name != null) return name;
+  if ((raw ?? '').trim().isNotEmpty) return raw!.trim();
+  return 'نامشخص';
+}
 
 /// A single proxy configuration parsed from a share link.
 class ProxyNode {
@@ -423,7 +451,9 @@ class ProxyNode {
         hostHeader: json['hostHeader'] as String?,
         path: json['path'] as String?,
         serviceName: json['serviceName'] as String?,
-        alpn: (json['alpn'] as List<dynamic>?)?.map((item) => '$item').toList() ?? const <String>[],
+        alpn:
+            (json['alpn'] as List<dynamic>?)?.map((item) => '$item').toList() ??
+                const <String>[],
         fingerprint: json['fingerprint'] as String?,
         publicKey: json['publicKey'] as String?,
         shortId: json['shortId'] as String?,
@@ -458,7 +488,8 @@ String formatBytes(int bytes) {
     value /= 1024;
     unit++;
   }
-  final rounded = value >= 100 ? value.round().toString() : value.toStringAsFixed(1);
+  final rounded =
+      value >= 100 ? value.round().toString() : value.toStringAsFixed(1);
   return '${faNum(rounded)} ${units[unit]}';
 }
 
@@ -489,7 +520,8 @@ class ProxySubscription {
   DateTime? expireAt;
 
   int get usedBytes => downloadBytes + uploadBytes;
-  int get remainingBytes => totalBytes <= 0 ? 0 : (totalBytes - usedBytes).clamp(0, totalBytes);
+  int get remainingBytes =>
+      totalBytes <= 0 ? 0 : (totalBytes - usedBytes).clamp(0, totalBytes);
 
   String get quota {
     if (totalBytes <= 0) {
@@ -521,7 +553,8 @@ class ProxySubscription {
         'expireAt': expireAt?.toIso8601String(),
       };
 
-  static ProxySubscription fromJson(Map<String, dynamic> json) => ProxySubscription(
+  static ProxySubscription fromJson(Map<String, dynamic> json) =>
+      ProxySubscription(
         id: json['id'] as String,
         name: (json['name'] as String?) ?? 'اشتراک',
         kind: (json['kind'] as String?) ?? 'لینک اشتراک',
@@ -532,7 +565,8 @@ class ProxySubscription {
         totalBytes: (json['totalBytes'] as num?)?.toInt() ?? 0,
         expireAt: DateTime.tryParse((json['expireAt'] as String?) ?? ''),
         nodes: (json['nodes'] as List<dynamic>? ?? const <dynamic>[])
-            .map((item) => ProxyNode.fromJson(Map<String, dynamic>.from(item as Map)))
+            .map((item) =>
+                ProxyNode.fromJson(Map<String, dynamic>.from(item as Map)))
             .toList(),
       );
 }
@@ -540,13 +574,15 @@ class ProxySubscription {
 /// User preferences that shape the generated core config.
 class AppSettings {
   AppSettings({
-    this.core = CoreKind.singBox,
+    this.core = CoreKind.auto,
     this.directIran = true,
     this.adBlock = false,
     this.autoConnect = false,
     this.showMap = true,
     this.animations = true,
     this.preferFastest = true,
+    this.autoSwitch = true,
+    this.showIp = true,
     this.mtu = 1500,
     this.remoteDns = 'https://1.1.1.1/dns-query',
   });
@@ -558,8 +594,17 @@ class AppSettings {
   bool showMap;
   bool animations;
   bool preferFastest;
+
+  /// Keeps testing every server in automatic mode and reconnects to the best.
+  bool autoSwitch;
+
+  /// Shows the public IP card and the IP based map.
+  bool showIp;
   int mtu;
   String remoteDns;
+
+  /// How often the automatic mode re-tests the servers.
+  static const Duration probeInterval = Duration(seconds: 10);
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'core': core.name,
@@ -569,6 +614,8 @@ class AppSettings {
         'showMap': showMap,
         'animations': animations,
         'preferFastest': preferFastest,
+        'autoSwitch': autoSwitch,
+        'showIp': showIp,
         'mtu': mtu,
         'remoteDns': remoteDns,
       };
@@ -581,8 +628,11 @@ class AppSettings {
         showMap: json['showMap'] != false,
         animations: json['animations'] != false,
         preferFastest: json['preferFastest'] != false,
+        autoSwitch: json['autoSwitch'] != false,
+        showIp: json['showIp'] != false,
         mtu: (json['mtu'] as num?)?.toInt() ?? 1500,
-        remoteDns: (json['remoteDns'] as String?) ?? 'https://1.1.1.1/dns-query',
+        remoteDns:
+            (json['remoteDns'] as String?) ?? 'https://1.1.1.1/dns-query',
       );
 }
 
@@ -606,9 +656,13 @@ String nodeToLink(ProxyNode node) {
   if (node.alpn.isNotEmpty) add('alpn', node.alpn.join(','));
   if (node.allowInsecure) add('allowInsecure', '1');
 
-  final suffix = query.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&');
+  final suffix = query.entries
+      .map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}')
+      .join('&');
   final fragment = '#${Uri.encodeComponent(node.name)}';
-  final hostPart = node.host.contains(':') ? '[${node.host}]:${node.port}' : '${node.host}:${node.port}';
+  final hostPart = node.host.contains(':')
+      ? '[${node.host}]:${node.port}'
+      : '${node.host}:${node.port}';
   final tail = suffix.isEmpty ? fragment : '?$suffix$fragment';
 
   switch (node.type) {
@@ -632,7 +686,8 @@ String nodeToLink(ProxyNode node) {
       return 'vmess://${base64Encode(utf8.encode(payload))}';
     case 'shadowsocks':
       final userInfo = base64Url
-          .encode(utf8.encode('${node.method ?? 'aes-256-gcm'}:${node.credential}'))
+          .encode(
+              utf8.encode('${node.method ?? 'aes-256-gcm'}:${node.credential}'))
           .replaceAll('=', '');
       return 'ss://$userInfo@$hostPart$fragment';
     default:
