@@ -11,6 +11,7 @@ class _SubscriptionCard extends StatelessWidget {
     required this.onDelete,
     required this.onAddNode,
     required this.onNodeTap,
+    required this.onRefresh,
   });
 
   final ProxySubscription subscription;
@@ -22,6 +23,7 @@ class _SubscriptionCard extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onAddNode;
   final ValueChanged<ProxyNode> onNodeTap;
+  final VoidCallback onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -54,9 +56,20 @@ class _SubscriptionCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(subscription.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(subscription.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
+                            ),
+                            if (_isBuiltInSubscription(subscription)) const _BuiltInPill(),
+                          ],
+                        ),
                         const SizedBox(height: 4),
-                        Text('${subscription.kind} · ${subscription.nodes.length} کانفیگ', style: const TextStyle(color: _muted, fontSize: 11)),
+                        Text('${subscription.kind} · ${faNum(subscription.nodes.length)} سرور',
+                            style: const TextStyle(color: _muted, fontSize: 11)),
                         const SizedBox(height: 4),
                         Text(subscription.quota, style: const TextStyle(color: _muted, fontSize: 10)),
                       ],
@@ -76,8 +89,9 @@ class _SubscriptionCard extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(13, 10, 13, 8),
               child: Row(
                 children: [
-                  const Text('کانفیگ‌های این اشتراک', style: TextStyle(color: _muted, fontSize: 11, fontWeight: FontWeight.w700)),
+                  const Text('سرورهای این اشتراک', style: TextStyle(color: _muted, fontSize: 11, fontWeight: FontWeight.w700)),
                   const Spacer(),
+                  _MiniIconButton(icon: Icons.sync_rounded, onTap: onRefresh),
                   _MiniIconButton(icon: Icons.edit_rounded, onTap: onRename),
                   _MiniIconButton(icon: Icons.delete_outline_rounded, danger: true, onTap: onDelete),
                 ],
@@ -213,28 +227,33 @@ class _WorldMapPainter extends CustomPainter {
 
 class _HomeInfoPanel extends StatelessWidget {
   const _HomeInfoPanel({
-    required this.subscriptionName,
+    required this.subscription,
     required this.serverTitle,
     required this.serverSubtitle,
-    required this.quota,
+    required this.busy,
     required this.onServerTap,
-    required this.onQuotaTap,
-    required this.onSubscriptionTap,
+    required this.onAccountTap,
+    required this.onRefresh,
   });
 
-  final String subscriptionName;
+  final ProxySubscription? subscription;
   final String serverTitle;
   final String serverSubtitle;
-  final String quota;
+  final bool busy;
   final VoidCallback onServerTap;
-  final VoidCallback onQuotaTap;
-  final VoidCallback onSubscriptionTap;
+  final VoidCallback onAccountTap;
+  final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
+    final sub = subscription;
+    final total = sub?.totalBytes ?? 0;
+    final hasQuota = total > 0;
+    final progress = hasQuota ? (sub!.usedBytes / total).clamp(0.0, 1.0).toDouble() : 0.0;
+    final empty = sub == null || sub.nodes.isEmpty;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12),
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
       decoration: BoxDecoration(
         color: _surface.withOpacity(.97),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(26), bottom: Radius.circular(22)),
@@ -247,57 +266,118 @@ class _HomeInfoPanel extends StatelessWidget {
             onTap: onServerTap,
             borderRadius: BorderRadius.circular(18),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(11, 11, 10, 13),
+              padding: const EdgeInsets.fromLTRB(11, 10, 10, 11),
               child: Row(
                 children: [
-                  Container(width: 43, height: 43, decoration: BoxDecoration(color: _blue.withOpacity(.16), shape: BoxShape.circle), child: const Icon(Icons.public_rounded, color: _blue, size: 22)),
+                  Container(
+                    width: 43,
+                    height: 43,
+                    decoration: BoxDecoration(color: _blue.withOpacity(.16), shape: BoxShape.circle),
+                    child: const Icon(Icons.public_rounded, color: _blue, size: 22),
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(serverTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
-                        const SizedBox(height: 4),
-                        Text(serverSubtitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _muted, fontSize: 10)),
+                        Text(serverTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
+                        const SizedBox(height: 3),
+                        Text(serverSubtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: _muted, fontSize: 10.5)),
                       ],
                     ),
                   ),
-                  const Icon(Icons.chevron_left_rounded, color: _muted),
+                  if (empty)
+                    _TinyAction(icon: Icons.add_rounded, label: 'افزودن', onTap: onAccountTap)
+                  else
+                    const Icon(Icons.chevron_left_rounded, color: _muted),
                 ],
               ),
             ),
           ),
           const Divider(height: 1, color: _line),
           InkWell(
-            onTap: onSubscriptionTap,
+            onTap: onAccountTap,
             borderRadius: BorderRadius.circular(16),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(11, 13, 10, 8),
-              child: Row(
+              padding: const EdgeInsets.fromLTRB(13, 12, 10, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(width: 43, height: 43, decoration: BoxDecoration(color: _blue.withOpacity(.12), shape: BoxShape.circle), child: const Icon(Icons.data_usage_rounded, color: _blue, size: 21)),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(quota, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
-                        const SizedBox(height: 4),
-                        Text(subscriptionName, style: const TextStyle(color: _muted, fontSize: 10)),
-                      ],
-                    ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(sub?.name ?? 'اشتراکی انتخاب نشده',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                      ),
+                      if (sub != null && _isBuiltInSubscription(sub)) const _BuiltInPill(),
+                      const Icon(Icons.chevron_left_rounded, color: _muted),
+                    ],
                   ),
-                  const Icon(Icons.chevron_left_rounded, color: _muted),
+                  const SizedBox(height: 6),
+                  Text(
+                    sub == null
+                        ? 'یک لینک اشتراک اضافه کن'
+                        : hasQuota
+                            ? '${formatBytes(sub.remainingBytes)} باقی‌مانده از ${formatBytes(total)}'
+                            : sub.quota,
+                    style: const TextStyle(color: _muted, fontSize: 10.5),
+                  ),
+                  if (hasQuota) ...[
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(3),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 4,
+                        backgroundColor: _line,
+                        color: progress > .9 ? _red : _blue,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 4),
+                  Text(
+                    sub?.expiry ?? 'برای دیدن جزئیات، اشتراک‌ها را باز کن',
+                    style: const TextStyle(color: Color(0xFF7F8999), fontSize: 10),
+                  ),
                 ],
               ),
             ),
           ),
-          const SizedBox(height: 7),
-          const _SmallNote(text: 'تونل واقعی است: sing-box و Xray داخل خود اپ اجرا می‌شوند.'),
+          if (empty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+              child: _SmallOutlineButton(
+                label: busy ? 'در حال به‌روزرسانی…' : 'دریافت سرورها',
+                icon: Icons.sync_rounded,
+                onTap: busy ? () {} : () => onRefresh(),
+              ),
+            ),
         ],
       ),
     );
   }
+}
+
+bool _isBuiltInSubscription(ProxySubscription subscription) =>
+    subscription.id == 'sub-official' || subscription.url == AppState.officialSubscriptionUrl;
+
+class _BuiltInPill extends StatelessWidget {
+  const _BuiltInPill();
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.only(left: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(color: _blue.withOpacity(.12), borderRadius: BorderRadius.circular(20)),
+        child: const Text('پیش‌فرض', style: TextStyle(color: _blue, fontSize: 9, fontWeight: FontWeight.w800)),
+      );
 }
 
 class _PowerPreviewButton extends StatelessWidget {
@@ -364,7 +444,7 @@ class _AutoServerTile extends StatelessWidget {
         onTap: onTap,
         leading: Container(width: 42, height: 42, decoration: const BoxDecoration(color: _blue, shape: BoxShape.circle), child: const Icon(Icons.bolt_rounded, color: Colors.white)),
         title: const Text('انتخاب خودکار', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
-        subtitle: Text(bestNode == null ? 'سروری موجود نیست' : 'کمترین پینگ · ${bestNode!.name}', style: const TextStyle(color: _muted, fontSize: 10)),
+        subtitle: Text(bestNode == null ? 'سروری برای انتخاب نیست' : 'سریع‌ترین سرور: ${bestNode!.name}', style: const TextStyle(color: _muted, fontSize: 10)),
         trailing: selected ? const Icon(Icons.check_circle_rounded, color: _blue) : const Icon(Icons.radio_button_unchecked_rounded, color: _muted),
       ),
     );
@@ -377,11 +457,18 @@ class _PingBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = ping < 80 ? _green : ping < 140 ? const Color(0xFFF2B84B) : _red;
+    if (ping <= 0) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        decoration: BoxDecoration(color: _muted.withOpacity(.10), borderRadius: BorderRadius.circular(30)),
+        child: const Text('تست نشده', style: TextStyle(color: _muted, fontWeight: FontWeight.w700, fontSize: 10)),
+      );
+    }
+    final color = ping < 80 ? _green : ping < 180 ? const Color(0xFFF2B84B) : _red;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(color: color.withOpacity(.11), borderRadius: BorderRadius.circular(30)),
-      child: Text('$ping ms', style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 10)),
+      child: Text('${faNum(ping)} ms', style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 10)),
     );
   }
 }
