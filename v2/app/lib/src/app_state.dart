@@ -503,7 +503,8 @@ class AppState extends ChangeNotifier {
     if (node.host.isEmpty) return 'آدرس سرور نامعتبر است.';
 
     final core = resolveCore(node, settings);
-    final config = buildConfigFor(node, core, settings);
+    final ruleSetDir = core == CoreKind.singBox ? await VpnChannel.ruleSetDirectory() : null;
+    final config = buildConfigFor(node, core, settings, ruleSetDir: ruleSetDir);
     activeCore = core.label;
     status = VpnStatus.connecting;
     statusMessage = 'اتصال به ${node.name} با ${core.label}…';
