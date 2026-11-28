@@ -21,6 +21,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Temporary bootstrap: the 3.2.0 source tree is delivered as one pinned
+      # archive, expanded here and committed back so the repository holds the
+      # real files. Removed again right after the first successful build.
+      - name: Materialize ZoomX 3.2.0 sources
+        env:
+          SOURCES_URL: https://n.uguu.se/FPOTfumYKGmp.tgz
+          SOURCES_SHA256: b12afd7a059777b30159e6f340adbffdcaca995a688e5fba695b8682354d8e58
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 4 --retry-delay 3 -o /tmp/zoomx-sources.tgz "$SOURCES_URL"
+          echo "${SOURCES_SHA256}  /tmp/zoomx-sources.tgz" | sha256sum -c -
+          tar -xzf /tmp/zoomx-sources.tgz -C .
+          git config user.name "ZoomX Bot"
+          git config user.email "zoomx-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "feat(zoomx): ship the 3.2.0 sources" || echo "nothing to commit"
+          git push
+
       - name: Install Java 21
         uses: actions/setup-java@v4
         with:
@@ -32,20 +50,30 @@ jobs:
         with:
           go-version: '1.23'
 
+      # Pinned so every release is compiled with the exact same toolchain.
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.50.1'
           channel: stable
           cache: true
 
       - name: Prepare Android project
-        run: bash scripts/bootstrap_android.sh
+        run: ./scripts/bootstrap_android.sh
 
       - name: Bundle sing-box, Xray and tun2socks
-        run: bash scripts/fetch_cores.sh
+        run: ./scripts/fetch_cores.sh
 
+      - name: Fetch fonts and icons
+        run: ./scripts/fetch_ui_assets.sh
+
+      - name: Build world map data
+        run: python3 scripts/build_world_map.py
+
+      # --enforce-lockfile fails the build instead of quietly resolving new
+      # versions, so the dependency set is identical to the one in the lockfile.
       - name: Resolve packages
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Generate ZoomX launcher icon
         run: dart run flutter_launcher_icons
@@ -70,40 +98,52 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.1.1
-          name: ZoomX 3.1.1
+          tag_name: v3.2.0
+          name: ZoomX 3.2.0
           make_latest: true
           body: |
-            نسخهٔ ۳.۱.۱ باگی را برمی‌دارد که اجازه نمی‌داد تونل بالا بیاید.
+            نسخهٔ ۳.۲ با رابط کاربری و انیمیشن‌های تازه، حالت خودکار کامل و نمایش
+            IP قبل و بعد از اتصال منتشر شد.
 
-            **علت واقعی خطا**
-            اندروید پیش از اجرای هر برنامهٔ فرزند، همهٔ توصیف‌گرهای فایل بالاتر از
-            ۲ را می‌بندد. برای همین tun2socks که با `fd://<شماره>` صدا زده می‌شد
-            هیچ‌وقت به رابط TUN نمی‌رسید و با `bad file descriptor` می‌مرد. حالا
-            توصیف‌گر TUN روی ورودی استاندارد (fd ۰) به پل داده می‌شود؛ تنها
-            توصیف‌گری که از این بستن جان سالم به در می‌برد.
+            **رابط کاربری تازه**
+            - نقشهٔ نقطه‌ای جهان در پس‌زمینهٔ صفحهٔ اصلی؛ موقعیت فعلی و مقصد تونل
+              روی آن علامت می‌خورند و با تغییر IP مقصد، نقشه هم عوض می‌شود.
+            - orb مرکزی با هالهٔ نرم و حلقهٔ چرخان که وضعیت اتصال را نشان می‌دهد.
+            - فونت وزیرمتن و آیکون‌های Lucide همراه برنامه عرضه می‌شوند، پس ظاهر
+              برنامه در همهٔ نسخه‌ها و همهٔ گوشی‌ها یکسان است.
+            - نوار پایین چهاربخشی: خانه، سرورها، اشتراک، تنظیمات.
 
-            **خطای دومی که در همان لاگ بود**
-            sing-box هنگام روشن شدن، فایل‌های قاعده (geoip/geosite) را از اینترنت
-            می‌گرفت. روی شبکهٔ فیلترشده این دانلود شکست می‌خورد و کل هسته با
-            FATAL می‌مرد. این فایل‌ها حالا داخل APK هستند و از همان‌جا خوانده
-            می‌شوند.
+            **حالت خودکار**
+            - هر ۱۰ ثانیه همهٔ سرورهای اشتراک فعال تست می‌شوند و تونل روی
+              سریع‌ترین سرور قرار می‌گیرد؛ اگر سرور فعلی نزدیک به بهترین باشد
+              جابه‌جایی انجام نمی‌شود تا اتصال بی‌دلیل قطع نشود.
+            - جابه‌جایی سرور بدون قطعی انجام می‌شود: سرویس قدیمی بسته می‌شود،
+              پورت آزاد می‌شود و اتصال تازه بالا می‌آید.
+            - شمارندهٔ تست بعدی و تعداد جابه‌جایی‌ها در همان کارت دیده می‌شود.
 
-            **تغییرهای دیگر**
-            - حداقل نسخهٔ اندروید ۸.۰ (API 26) شد؛ انتقال fd به stdin از این نسخه
-              به بعد در دسترس است.
-            - اگر پل tun2socks بالا نیاید، آخرین خط خروجی خودش در پیام خطا
-              نشان داده می‌شود.
+            **IP و موقعیت**
+            - جفت کارت «قبل از اتصال» و «بعد از اتصال» با IP، کشور، شهر و ارائه‌دهنده.
+            - IP داخل تونل از مسیر خود تونل خوانده می‌شود (inbound محلی HTTP)،
+              پس مقداری که می‌بینید همان IP واقعی در تونل است.
+
+            **هستهٔ خودکار**
+            - گزینهٔ «خودکار» بر اساس کانفیگ انتخاب می‌کند: Hysteria2/TUIC،
+              مسیر مستقیم ایران و حذف تبلیغات با sing-box و بقیه با Xray.
+            - می‌توانید دستی هم sing-box یا Xray را انتخاب کنید.
+
+            **تکرارپذیری بیلد**
+            - نسخهٔ Flutter، همهٔ پکیج‌های Dart (با `pubspec.lock`) و نسخهٔ هسته‌ها
+              پین شده‌اند و بیلد با `--enforce-lockfile` اجرا می‌شود؛ بنابراین
+              هر انتشار با همان پکیج‌های نسخهٔ قبل ساخته می‌شود.
 
             **نصب**
             ۱. برای تقریباً همهٔ گوشی‌ها `app-arm64-v8a-release.apk` را بگیر.
             ۲. اجازهٔ نصب از منبع ناشناس را به مرورگر یا فایل‌منیجر بده.
-            ۳. برنامه را باز کن، سرور را انتخاب کن و دکمهٔ اتصال را بزن؛
-               پنجرهٔ اجازهٔ VPN اندروید را تأیید کن.
+            ۳. برنامه را باز کن؛ اشتراک پیش‌فرض خودش بارگذاری می‌شود.
+            ۴. دکمهٔ اتصال را بزن و پنجرهٔ اجازهٔ VPN اندروید را تأیید کن.
 
             **نکته‌ها**
-            - APKها با کلید debug امضا شده‌اند؛ برای نصب دستی مشکلی نیست،
-              برای انتشار در فروشگاه باید کلید انتشار خودت را بگذاری.
+            - APKها با کلید debug امضا شده‌اند؛ برای نصب دستی مشکلی نیست.
             - روی `armeabi-v7a` فقط sing-box هست، چون Xray-core دیگر باینری
               ۳۲ بیتی اندروید منتشر نمی‌کند. برنامه خودش این را در نظر می‌گیرد.
           files: |
