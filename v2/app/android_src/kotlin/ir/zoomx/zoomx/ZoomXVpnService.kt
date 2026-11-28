@@ -37,6 +37,12 @@ class ZoomXVpnService : VpnService() {
         private const val CLASH_PORT = 9090
         private const val XRAY_API_PORT = 10085
 
+        private val RULE_SET_FILES = listOf(
+            "geoip-ir.srs",
+            "geosite-ir.srs",
+            "geosite-category-ads-all.srs",
+        )
+
         @Volatile
         private var sink: EventChannel.EventSink? = null
 
@@ -109,6 +115,27 @@ class ZoomXVpnService : VpnService() {
                 "singBoxVersion" to if (singBox.exists()) versionOf(singBox, "version") else "",
                 "xrayVersion" to if (xray.exists()) versionOf(xray, "version") else "",
             )
+        }
+
+        /**
+         * Copies the sing-box rule-sets that ship inside the APK into app storage.
+         * They used to be downloaded at start-up, which aborted the whole core on
+         * networks where raw.githubusercontent.com is blocked.
+         *
+         * Returns the directory holding them, or null when they are unavailable.
+         */
+        fun prepareRuleSets(context: Context): String? = try {
+            val dir = File(context.filesDir, "rulesets").apply { mkdirs() }
+            for (name in RULE_SET_FILES) {
+                val target = File(dir, name)
+                if (target.exists() && target.length() > 0L) continue
+                context.assets.open("flutter_assets/assets/rulesets/$name").use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+            dir.absolutePath
+        } catch (error: Throwable) {
+            null
         }
 
         private fun versionOf(binary: File, vararg args: String): String = try {
@@ -198,28 +225,8 @@ class ZoomXVpnService : VpnService() {
             }
 
             emitState("connecting", "راه‌اندازی پل tun2socks…")
-            // tun2socks runs as its own process, so the TUN descriptor has to
-            // survive exec. Android marks most descriptors close-on-exec, which
-            // left the bridge with an unusable fd.
-            runCatching { Os.fcntlInt(descriptor.fileDescriptor, OsConstants.F_SETFD, 0) }
             lastBridgeLine = ""
-            val bridgeCommand = listOf(
-                bridgeBinary.absolutePath,
-                "--device",
-                "fd://${descriptor.fd}",
-                "--proxy",
-                "socks5://127.0.0.1:$SOCKS_PORT",
-                "--loglevel",
-                "info",
-                "--mtu",
-                mtu.toString(),
-                "--udp-timeout",
-                "5m",
-            )
-            val bridgeBuilder = ProcessBuilder(bridgeCommand)
-            bridgeBuilder.directory(workDir)
-            bridgeBuilder.redirectErrorStream(true)
-            val bridgeProc = bridgeBuilder.start()
+            val bridgeProc = startBridge(descriptor, bridgeBinary, workDir, mtu)
             bridgeProcess = bridgeProc
             pipe(bridgeProc.inputStream, true)
 
@@ -254,6 +261,58 @@ class ZoomXVpnService : VpnService() {
         }
         runCatching { builder.addDisallowedApplication(packageName) }
         return builder.establish()
+    }
+
+    /**
+     * Hands the TUN descriptor to tun2socks.
+     *
+     * Android starts child processes through libcore, which closes every
+     * descriptor above 2 before exec. A plain `--device fd://<number>` therefore
+     * reached the bridge as a dead descriptor and tun2socks died with
+     * `SetNonblock(...) failed: bad file descriptor`. stdin is the only
+     * descriptor that survives the exec, so the TUN fd is moved onto fd 0 for
+     * the spawn and /dev/null is put back immediately afterwards.
+     */
+    private fun startBridge(
+        descriptor: ParcelFileDescriptor,
+        bridgeBinary: File,
+        workDir: File,
+        mtu: Int,
+    ): Process {
+        Os.dup2(descriptor.fileDescriptor, 0)
+        val command = listOf(
+            bridgeBinary.absolutePath,
+            "--device",
+            "fd://0",
+            "--proxy",
+            "socks5://127.0.0.1:$SOCKS_PORT",
+            "--loglevel",
+            "info",
+            "--mtu",
+            mtu.toString(),
+            "--udp-timeout",
+            "5m",
+        )
+        val builder = ProcessBuilder(command)
+        builder.directory(workDir)
+        builder.redirectInput(ProcessBuilder.Redirect.INHERIT)
+        builder.redirectErrorStream(true)
+        try {
+            return builder.start()
+        } finally {
+            restoreStdin()
+        }
+    }
+
+    private fun restoreStdin() {
+        runCatching {
+            val devNull = Os.open("/dev/null", OsConstants.O_RDONLY, 0)
+            try {
+                Os.dup2(devNull, 0)
+            } finally {
+                Os.close(devNull)
+            }
+        }
     }
 
     private fun waitForPort(process: Process, port: Int, timeoutMs: Int): Boolean {
