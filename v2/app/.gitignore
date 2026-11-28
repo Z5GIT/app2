@@ -1,0 +1,9 @@
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+android/
+*.iml
+.idea/
+# Generated at build time (Flutter scaffold, icon, downloaded cores).
+assets/zoomx_mark.png
