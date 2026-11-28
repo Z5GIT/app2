@@ -7,31 +7,38 @@ class CorePorts {
   static const int xrayApi = 10085;
 }
 
-const String _geoipIr = 'https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ir.srs';
-const String _geositeIr = 'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-ir.srs';
-const String _geositeAds =
-    'https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs';
+/// File names of the rule-sets that are bundled inside the APK.
+const Map<String, String> _ruleSetFiles = <String, String>{
+  'geoip-ir': 'geoip-ir.srs',
+  'geosite-ir': 'geosite-ir.srs',
+  'geosite-ads': 'geosite-category-ads-all.srs',
+};
 
 /// Builds a sing-box 1.14 `config.json` for the given node.
 Map<String, dynamic> buildSingBoxConfig({
   required ProxyNode node,
   required AppSettings settings,
+  String? ruleSetDir,
 }) {
   final ruleSets = <Map<String, dynamic>>[];
   final rules = <Map<String, dynamic>>[];
 
-  if (settings.directIran) {
+  // The rule-sets ship with the APK. Downloading them at start-up is what used
+  // to abort the core on filtered networks before it opened the SOCKS port.
+  final localRuleSets = ruleSetDir != null && ruleSetDir.isNotEmpty;
+
+  if (settings.directIran && localRuleSets) {
     ruleSets
-      ..add(_remoteRuleSet('geoip-ir', _geoipIr))
-      ..add(_remoteRuleSet('geosite-ir', _geositeIr));
+      ..add(_localRuleSet('geoip-ir', ruleSetDir))
+      ..add(_localRuleSet('geosite-ir', ruleSetDir));
     rules.add(<String, dynamic>{
       'rule_set': <String>['geoip-ir', 'geosite-ir'],
       'action': 'route',
       'outbound': 'direct',
     });
   }
-  if (settings.adBlock) {
-    ruleSets.add(_remoteRuleSet('geosite-ads', _geositeAds));
+  if (settings.adBlock && localRuleSets) {
+    ruleSets.add(_localRuleSet('geosite-ads', ruleSetDir));
     rules.add(<String, dynamic>{
       'rule_set': <String>['geosite-ads'],
       'action': 'reject',
@@ -68,13 +75,11 @@ Map<String, dynamic> buildSingBoxConfig({
   return config;
 }
 
-Map<String, dynamic> _remoteRuleSet(String tag, String url) => <String, dynamic>{
+Map<String, dynamic> _localRuleSet(String tag, String dir) => <String, dynamic>{
       'tag': tag,
-      'type': 'remote',
+      'type': 'local',
       'format': 'binary',
-      'url': url,
-      'download_detour': 'proxy',
-      'update_interval': '72h',
+      'path': '$dir/${_ruleSetFiles[tag]}',
     };
 
 Map<String, dynamic> _singBoxTls(ProxyNode node) {
@@ -328,10 +333,15 @@ CoreKind resolveCore(ProxyNode node, AppSettings settings) {
 }
 
 /// Builds the config document for the resolved engine, serialised as JSON text.
-String buildConfigFor(ProxyNode node, CoreKind core, AppSettings settings) {
+String buildConfigFor(
+  ProxyNode node,
+  CoreKind core,
+  AppSettings settings, {
+  String? ruleSetDir,
+}) {
   final map = core == CoreKind.xray
       ? buildXrayConfig(node: node, settings: settings)
-      : buildSingBoxConfig(node: node, settings: settings);
+      : buildSingBoxConfig(node: node, settings: settings, ruleSetDir: ruleSetDir);
   return const JsonEncoderPretty().convert(map);
 }
 
