@@ -5,5 +5,11 @@ build/
 android/
 *.iml
 .idea/
-# Generated at build time (Flutter scaffold, icon, downloaded cores).
+.cache/
+# Generated at build time (Flutter scaffold, icon, downloaded cores, fonts,
+# icons and the world map data). See scripts/bootstrap_android.sh,
+# scripts/fetch_ui_assets.sh and scripts/build_world_map.py.
 assets/zoomx_mark.png
+assets/fonts/
+assets/icons/
+assets/world/
