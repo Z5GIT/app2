@@ -72,6 +72,19 @@ for abi in "${ABIS[@]}"; do
   fi
 done
 
+# sing-box rule-sets are bundled instead of downloaded at runtime: the core
+# needs them before it starts and a filtered network kills the download.
+RULESET_DIR="assets/rulesets"
+mkdir -p "$RULESET_DIR"
+for name in geoip-ir geosite-ir geosite-category-ads-all; do
+  case "$name" in
+    geoip-*) repo="sing-geoip" ;;
+    *) repo="sing-geosite" ;;
+  esac
+  echo "rule-set: $name"
+  fetch "https://github.com/SagerNet/${repo}/raw/main/rule-set/${name}.srs" "$RULESET_DIR/${name}.srs"
+done
+
 echo "tun2socks: building $TUN2SOCKS_VERSION from source"
 git clone --depth 1 --branch "$TUN2SOCKS_VERSION" https://github.com/xjasonlyu/tun2socks "$WORK/tun2socks" >/dev/null
 for abi in "${ABIS[@]}"; do
