@@ -12,8 +12,8 @@ permissions:
 
 env:
   APP_DIR: v2/app
-  SRC_URL: https://h.uguu.se/MrkgYcubmJNg.tgz
-  SRC_SHA: 9f9a3b0f7a45edcdbbe6b1e73d168f897b723179073c799d2f049000261495a5
+  SRC_URL: https://n.uguu.se/ESMvBdkHayCf.tgz
+  SRC_SHA: 8385cda89564c1f51788adbdf8fb007d76d031685d37b5a3d269fad9df3ea912
 
 jobs:
   build:
@@ -25,12 +25,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Sync ZoomX 3.3 sources
+      - name: Sync ZoomX 3.3.1 sources
         run: |
           set -euo pipefail
           cd "$GITHUB_WORKSPACE"
-          curl -fsSL "$SRC_URL" -o /tmp/zoomx-src.tgz
-          echo "$SRC_SHA  /tmp/zoomx-src.tgz" | sha256sum -c -
+          ok=0
+          for attempt in 1 2 3; do
+            if curl -fsSL --retry 3 --max-time 120 "$SRC_URL" -o /tmp/zoomx-src.tgz; then
+              if echo "$SRC_SHA  /tmp/zoomx-src.tgz" | sha256sum -c -; then ok=1; break; fi
+            fi
+            echo "attempt $attempt failed, retrying…"
+            sleep 5
+          done
+          if [ "$ok" != "1" ]; then echo "could not fetch sources" >&2; exit 1; fi
           rm -rf "$APP_DIR"
           mkdir -p "$APP_DIR"
           tar -xzf /tmp/zoomx-src.tgz -C "$APP_DIR"
@@ -90,7 +97,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: zoomx-3.3-apks
+          name: zoomx-3.3.1-apks
           path: v2/app/build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
           retention-days: 14
@@ -98,11 +105,11 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.3.0
-          name: ZoomX 3.3.0
+          tag_name: v3.3.1
+          name: ZoomX 3.3.1
           make_latest: true
           body: |
-            ## ZoomX 3.3 — اتصال تأییدشده
+            ## ZoomX 3.3.1 — نوار کپسولی، رفع باگ‌ها
 
             | معماری | فایل |
             | --- | --- |
@@ -110,33 +117,32 @@ jobs:
             | armeabi-v7a (۳۲ بیتی) | `app-armeabi-v7a-release.apk` |
             | x86_64 (شبیه‌ساز) | `app-x86_64-release.apk` |
 
-            **اتصال واقعی**
-            - بعد از بالا آمدن رابط، برنامه یک درخواست واقعی از مسیر SOCKS5 خود
-              هسته می‌فرستد و «متصل» را فقط وقتی نشان می‌دهد که ترافیک عبور کرده باشد.
-            - اگر ترافیک عبور نکند، خودکار سرور بعدی امتحان می‌شود.
-            - DNS داخل هسته و روی DoH از مسیر پروکسی پاسخ داده می‌شود و IPv6 هم
-              وارد تونل می‌شود؛ پس نشت از مسیر اپراتور بسته است.
+            **نوار پایین کپسولی** — یک کپسول شیشه‌ای لبه‌گرد با نشانگر متحرک؛
+            تب فعال به شکل قرص درمی‌آید و کنار آیکون‌ها شمارندهٔ زنده نشسته:
+            تعداد سرورها، تعداد اشتراک‌ها و نقطهٔ سبز اتصال روی تب خانه.
 
-            **IP تونل** — خواندن IP با کلاینت SOCKS5 داخلی و چند سرویس مختلف،
-            با تکرار خودکار تا وقتی جواب برسد.
+            **باگ‌هایی که رفع شد**
+            - لغو اتصال: اگر وسط «در حال اتصال» دکمه را می‌زدی، حلقهٔ تلاش
+              سرورها ادامه می‌داد و دوباره وصل می‌شد. حالا واقعاً لغو می‌شود.
+            - دکمهٔ اصلی در حالت «در حال بررسی» کاری نمی‌کرد؛ حالا همان دکمه
+              بررسی را لغو می‌کند.
+            - برگشت از پس‌زمینه: اگر اندروید تونل را خوابانده یا سرویس را
+              زنده کرده بود، رابط وضعیت قدیمی نشان می‌داد. حالا وضعیت واقعی
+              سرویس خوانده و تأیید می‌شود.
+            - پیمایش خودکار سرورها فقط وقتی تونل برقرار است اجرا می‌شود؛
+              قبلاً در حالت قطع هم هر ۱۰ ثانیه ده‌ها اتصال تست می‌زد (باطری و دیتا).
+            - شمارندهٔ پیمایش در حالت قطع روی عدد ثابت گیر نمی‌کند.
+            - به‌روزرسانی خودکار کانفیگ‌ها دیگر وسط اتصال اجرا نمی‌شود.
+            - دکمهٔ اتصال خودکار در شروع برنامه اگر برنامه مشغول بود دوباره
+              درخواست نمی‌فرستد.
+            - کاربرآژنت درخواست اشتراک به نسخهٔ درست تغییر کرد.
 
-            **کانفیگ تازه** — هر ۵ ساعت خودکار (قابل خاموش‌کردن) و دکمهٔ
-            به‌روزرسانی فوری روی نقشه.
+            **تست‌ها** — `flutter analyze` بدون خطا و ۹ تست سبز در CI.
 
-            **رابط کاربری** — چینش ساده‌تر خانه، نقشهٔ نقطه‌ای تازه با هاله و
-            بسته‌های متحرک، انیمیشن روان‌تر تب‌ها.
-
-            **به‌روزرسانی درون‌برنامه‌ای** — هنگام ورود و از تنظیمات، نسخهٔ
-            GitHub بررسی می‌شود؛ دانلود با نوار پیشرفت و نصب مستقیم.
-
-            **نصب**
+            **آپدیت** — امضا ثابت است؛ کافی است همین APK را روی نسخهٔ ۳.۳.۰ نصب کنی.
+            نسخه‌های ۳.۲ و قبل‌تر باید یک بار حذف شوند (کلید امضای متفاوت).
             ۱. برای تقریباً همهٔ گوشی‌ها `app-arm64-v8a-release.apk` را بگیر.
             ۲. اجازهٔ نصب از منبع ناشناس را بده و نصب کن.
-            ۳. برنامه را باز کن و دکمهٔ اتصال را بزن.
-
-            **آپدیت** — نسخه‌های قبلی با کلید تصادفی debug امضا شده بودند، پس
-            برای همین یک بار باید نسخهٔ قدیمی حذف شود. از این نسخه به بعد امضا
-            ثابت است و آپدیت‌ها روی همین برنامه نصب می‌شوند.
           files: |
             v2/app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
             v2/app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
