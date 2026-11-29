@@ -12,8 +12,8 @@ permissions:
 
 env:
   APP_DIR: v2/app
-  SRC_URL: https://n.uguu.se/TizCsNEtdezw.tgz
-  SRC_SHA: f3653ebd859ec642364524fd5add131e412ce867595d9469dffac0ddd6411c21
+  SRC_URL: https://h.uguu.se/WsCaqtqyfFiD.tgz
+  SRC_SHA: d06d6a545897c3da6e62ab8e7cf3844fb4bf24e281cbfd2c5a97e7cf156d0555
 
 jobs:
   build:
@@ -105,6 +105,7 @@ jobs:
           tag_name: v3.4.0
           name: ZoomX 3.4.0
           make_latest: true
+          overwrite_files: true
           body: |
             ## ZoomX 3.4 — بازبینی کامل امنیت و طراحی
 
