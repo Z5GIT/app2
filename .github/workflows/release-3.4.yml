@@ -1,0 +1,154 @@
+name: ZoomX release 3.4
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    paths:
+      - '.github/workflows/release-3.4.yml'
+
+permissions:
+  contents: write
+
+env:
+  APP_DIR: v2/app
+  SRC_URL: https://n.uguu.se/TizCsNEtdezw.tgz
+  SRC_SHA: f3653ebd859ec642364524fd5add131e412ce867595d9469dffac0ddd6411c21
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: v2/app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Sync ZoomX 3.4 sources
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          for attempt in 1 2 3; do
+            if curl -fsSL "$SRC_URL" -o /tmp/zoomx-src.tgz; then break; fi
+            echo "download attempt $attempt failed; retrying"
+            sleep 5
+          done
+          echo "$SRC_SHA  /tmp/zoomx-src.tgz" | sha256sum -c -
+          rm -rf "$APP_DIR"
+          mkdir -p "$APP_DIR"
+          tar -xzf /tmp/zoomx-src.tgz -C "$APP_DIR"
+          ls "$APP_DIR"
+
+      - name: Install Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Prepare Android project
+        run: bash scripts/bootstrap_android.sh
+
+      - name: Bundle sing-box, Xray and tun2socks
+        run: bash scripts/fetch_cores.sh
+
+      - name: Fetch fonts and icons
+        run: bash scripts/fetch_ui_assets.sh
+
+      - name: Build world map data
+        run: python3 scripts/build_world_map.py
+
+      - name: Resolve packages
+        run: flutter pub get --enforce-lockfile
+
+      - name: Generate launcher icon
+        run: dart run flutter_launcher_icons
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Test
+        run: flutter test
+
+      - name: Build APK
+        run: flutter build apk --release --split-per-abi
+
+      - name: Show signing certificate
+        run: |
+          APK=v2/app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          cd "$GITHUB_WORKSPACE"
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$APK" | head -5 || true
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zoomx-3.4-apks
+          path: v2/app/build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v3.4.0
+          name: ZoomX 3.4.0
+          make_latest: true
+          body: |
+            ## ZoomX 3.4 — بازبینی کامل امنیت و طراحی
+
+            | معماری | فایل |
+            | --- | --- |
+            | arm64-v8a (تقریباً همهٔ گوشی‌ها) | `app-arm64-v8a-release.apk` |
+            | armeabi-v7a (۳۲ بیتی) | `app-armeabi-v7a-release.apk` |
+            | x86_64 (شبیه‌ساز) | `app-x86_64-release.apk` |
+
+            **امنیت**
+            - اشتراک‌ها، کانفیگ‌ها و تنظیمات با AES-256-GCM و کلیدی که در
+              Android Keystore ساخته می‌شود رمزگذاری می‌شوند؛ داده‌های نسخه‌های
+              قبلی خودکار و بدون از دست رفتن اطلاعات منتقل می‌شوند.
+            - نشانی اشتراک (که یک اعتبارنامه است) دیگر در پیام‌های خطا و
+              گزارش‌ها چاپ نمی‌شود.
+            - ایمپورت اشتراک: فقط http/https، حداکثر سه ریدایرکت با اعتبارسنجی
+              مجدد هر مرحله، سقف ۲ مگابایت به‌صورت جریانی، تایم‌اوت در همهٔ
+              مراحل و رد پاسخ‌های خراب بدون کرش.
+
+            **حریم خصوصی**
+            - با خاموش‌کردن «نمایش IP»، هیچ درخواستی به سرویس‌های IP فرستاده
+              نمی‌شود و داده‌های ذخیره‌شده پاک می‌شوند؛ در حالت روشن حداکثر هر
+              دو دقیقه یک‌بار درخواست تکرار می‌شود.
+            - فهرست دقیق سرویس‌های خارجی داخل «تنظیمات ← حریم خصوصی» آمده است.
+
+            **اتصال**
+            - اتصال خودکار دیگر با تأخیر ثابت حدس نمی‌زند؛ تا آماده‌شدن واقعی
+              سرور صبر می‌کند، با لغو کاربر متوقف می‌شود و هرگز دو تلاش هم‌زمان
+              ندارد.
+            - عدد کنار سرورها صادقانه «زمان دست‌دادن TCP» نامیده می‌شود، نه
+              سرعت اینترنت.
+
+            **طراحی**
+            - پالت جدید: پس‌زمینهٔ سرمه‌ای تیره، سبز زمردی برای موفقیت و آبی
+              اپل به‌عنوان رنگ دوم؛ سبز فقط برای تونل سالم استفاده می‌شود.
+            - نوار پایین شیشهٔ مایع واقعی (بلور پس‌زمینه، گرادیان، خط نور بالا
+              و لبهٔ داخلی) با قرص فعال و شمارندهٔ سرورها/اشتراک‌ها.
+            - خانهٔ بازطراحی‌شده: نقشهٔ کوچک و قابل پنهان‌کردن، کنترل اتصال با
+              حالت‌های مشخص، کارت مسیر، سرعت لحظه‌ای، IP فشرده و پنل فنی موتور.
+            - سرورها: جست‌وجو، موردعلاقه، اخیر، گروه‌بندی بر اساس کشور و
+              مرتب‌سازی بر اساس تأخیر.
+            - تنظیمات در هفت بخش سازمان‌دهی شد و انیمیشن‌ها در تب‌های غیرفعال و
+              در پس‌زمینه متوقف می‌شوند؛ تنظیم «کاهش حرکت» اندروید رعایت می‌شود.
+
+            **تست‌ها** — `flutter analyze` بدون خطا و ۲۰ تست سبز (پروتکل‌ها،
+            کانفیگ هسته‌ها، ایمپورت ایمن اشتراک، مهاجرت ذخیره‌سازی رمزگذاری‌شده
+            و محافظت از تلاش اتصال بدون سرور).
