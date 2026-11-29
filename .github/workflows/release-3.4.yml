@@ -8,8 +8,8 @@ permissions:
 
 env:
   APP_DIR: v2/app
-  SRC_URL: https://d.uguu.se/vuLthKQCgzEi.tgz
-  SRC_SHA: 1530cb726d5f7e11d88cc0e557aab79464617ddbfada23177e0a717e5e8aba3d
+  SRC_URL: https://d.uguu.se/DvVppFpdPPwP.tgz
+  SRC_SHA: fb72ead7965ff37f89eb7210684c0715b19a94306c8734f1a4f2f8bcd6695aa0
 
 jobs:
   build:
@@ -56,6 +56,9 @@ jobs:
 
       - name: Prepare Android project
         run: bash scripts/bootstrap_android.sh
+
+      - name: Verify minimum SDK
+        run: grep -q "minSdk = 26" android/app/build.gradle.kts
 
       - name: Bundle sing-box, Xray and tun2socks
         run: bash scripts/fetch_cores.sh
@@ -157,7 +160,8 @@ jobs:
             کانفیگ هسته‌ها، ایمپورت ایمن اشتراک، مهاجرت ذخیره‌سازی رمزگذاری‌شده
             و محافظت از تلاش اتصال بدون سرور).
 
-            **نصب** — APK امضای ثابت دارد؛ روی نسخهٔ ۳.۳.۱ مستقیم نصب می‌شود.
+            **نصب** — حداقل اندروید ۸.۰ (API 26). امضای ثابت است؛ روی نسخهٔ
+            ۳.۳.۱ مستقیم نصب می‌شود.
           files: |
             v2/app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
             v2/app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
