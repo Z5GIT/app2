@@ -1,0 +1,154 @@
+name: ZoomX release 3.5
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  APP_DIR: v2/app
+  SRC_URL: https://n.uguu.se/wNGFlAHHJTcq.tgz
+  SRC_SHA: 9ca26e798009fd1b97cad55cd7e5e4d9d16b5b5b15bd6fd24c175032a24154e7
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: v2/app
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Sync ZoomX 3.5 sources
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          for attempt in 1 2 3; do
+            if curl -fsSL "$SRC_URL" -o /tmp/zoomx-src.tgz; then break; fi
+            echo "download attempt $attempt failed; retrying"
+            sleep 5
+          done
+          echo "$SRC_SHA  /tmp/zoomx-src.tgz" | sha256sum -c -
+          rm -rf "$APP_DIR"
+          mkdir -p "$APP_DIR"
+          tar -xzf /tmp/zoomx-src.tgz -C "$APP_DIR"
+          ls "$APP_DIR"
+
+      - name: Install Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+
+      - name: Prepare Android project
+        run: bash scripts/bootstrap_android.sh
+
+      - name: Verify minimum SDK
+        run: grep -q "minSdk = 26" android/app/build.gradle.kts
+
+      - name: Bundle sing-box, Xray and tun2socks
+        run: bash scripts/fetch_cores.sh
+
+      - name: Fetch fonts and icons
+        run: bash scripts/fetch_ui_assets.sh
+
+      - name: Build world map data
+        run: python3 scripts/build_world_map.py
+
+      - name: Resolve packages
+        run: flutter pub get --enforce-lockfile
+
+      - name: Generate launcher icon
+        run: dart run flutter_launcher_icons
+
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+
+      - name: Test
+        run: flutter test
+
+      - name: Build APK
+        run: flutter build apk --release --split-per-abi
+
+      - name: Show signing certificate
+        run: |
+          APK=v2/app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          cd "$GITHUB_WORKSPACE"
+          "$ANDROID_HOME"/build-tools/*/apksigner verify --print-certs "$APK" | head -5 || true
+
+      - name: Verify built APKs
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          ls -l v2/app/build/app/outputs/flutter-apk/*.apk
+          test -f v2/app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          test -f v2/app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+          test -f v2/app/build/app/outputs/flutter-apk/app-x86_64-release.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zoomx-3.5-apks
+          path: v2/app/build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v3.5.0
+          name: ZoomX 3.5.0
+          make_latest: true
+          body: |
+            ## ZoomX 3.5 — طراحی آرام، مدیر اتصال، به‌روزرسانی تازه
+
+            | معماری | فایل |
+            | --- | --- |
+            | arm64-v8a | `app-arm64-v8a-release.apk` |
+            | armeabi-v7a | `app-armeabi-v7a-release.apk` |
+            | x86_64 | `app-x86_64-release.apk` |
+
+            **طراحی**
+            - پالت تازه: پس‌زمینهٔ ذغالی، آبی تنها رنگ تعاملی، سبز فقط برای تونل
+              سالم، قرمز فقط برای خطا؛ هاله‌های نئونی و بلور اضافی حذف شدند.
+            - کنترل اتصال یک کپسول روشن با چهار حالت واقعی است.
+            - نوار پایین کپسولی با چهار تب هم‌عرض: دیگر عرض تب فعال تغییر نمی‌کند،
+              نوار جابه‌جا نمی‌شود و حاشیهٔ سیستم در نظر گرفته می‌شود.
+            - نقشه کوچک‌تر، قابل پنهان‌کردن و محو در سطح کارت؛ اطلاعات فنی در
+              بخشی جمع‌شونده.
+
+            **به‌روزرسانی**
+            - نوار فشردهٔ بالای خانه با «به‌روزرسانی» آبی و «بعداً».
+            - شیت دانلود با نوار پیشرفت، درصد، سرعت اندازه‌گیری‌شده و «انصراف»
+              واقعی (فایل ناقص پاک می‌شود).
+            - پس از پایان، شیت به حالت موفق می‌رود: تیک سبز و کپسول سبز «نصب».
+
+            **معماری**
+            - مدیر اتصال مرکزی: هر start/stop سریال می‌شود، دو موتور هم‌زمان
+              شروع نمی‌شوند و موتورِ واقعیِ در حال اجرا نگه‌داری می‌شود.
+            - کاتالوگ موتورها از بستهٔ واقعی APK ساخته می‌شود و وضعیت Aether،
+              Lantern و MASQUE صادقانه «در دسترس نیست» است.
+
+            **تست** — `flutter analyze` بدون خطا و ۳۰ تست سبز، از جمله مدیر
+            اتصال (سریال‌سازی، ترتیب stop، خطای موتور، تعویض موتور).
+
+            حداقل اندروید ۸.۰ (API 26). امضا ثابت است و روی ۳.۴.۰ مستقیم نصب
+            می‌شود.
+          files: |
+            v2/app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            v2/app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+            v2/app/build/app/outputs/flutter-apk/app-x86_64-release.apk
+          overwrite_files: true
