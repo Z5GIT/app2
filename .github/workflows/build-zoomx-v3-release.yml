@@ -1,0 +1,145 @@
+name: ZoomX V3 maintenance release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create or update"
+        required: true
+        default: "v3.2.0-maint"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: zoomx-v3-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: v2/app
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Go for tun2socks build
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.11"
+          cache: false
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.50.1"
+          channel: stable
+          cache: true
+
+      - name: Install Android SDK and NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build components
+        run: |
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;35.0.0" \
+            "ndk;28.2.13676358" \
+            "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+
+      - name: Apply the V3 maintenance patch
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/v3
+          mkdir -p /tmp/v3
+          unzip -q V3/zoomx-maintenance-source.zip -d /tmp/v3
+          python3 - <<'PY'
+          from pathlib import Path
+          # The packaged patcher ends its connect() replacement with a trailing
+          # newline, which turns the next anchor into a blank line + anchor and
+          # makes "disconnect invalidates any pending connection" fail.
+          p = Path("/tmp/v3/zoomx-pro-source/scripts/patch_zoomx.py")
+          s = p.read_text(encoding="utf-8")
+          old = '  Future<void> disconnect() async {\n"""'
+          new = '  Future<void> disconnect() async {"""'
+          if old in s:
+              p.write_text(s.replace(old, new, 1), encoding="utf-8", newline="\n")
+              print("patched the packaged patcher")
+          else:
+              print("patcher already fixed")
+          PY
+          bash /tmp/v3/zoomx-pro-source/apply.sh "$GITHUB_WORKSPACE"
+          git diff --stat
+
+      - name: Prepare Android project
+        run: bash scripts/bootstrap_android.sh
+
+      - name: Fetch engines and bundled assets
+        run: |
+          bash scripts/fetch_cores.sh
+          bash scripts/fetch_ui_assets.sh
+          python3 scripts/build_world_map.py
+
+      - name: Resolve Flutter packages
+        run: flutter pub get --enforce-lockfile
+
+      - name: Analyze and test
+        run: |
+          flutter analyze --no-fatal-infos
+          flutter test --reporter expanded
+
+      - name: Build ARM APKs
+        run: flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64
+
+      - name: Verify APK outputs
+        run: |
+          set -euo pipefail
+          APK_DIR="build/app/outputs/flutter-apk"
+          test -s "$APK_DIR/app-arm64-v8a-release.apk"
+          test -s "$APK_DIR/app-armeabi-v7a-release.apk"
+          for apk in "$APK_DIR"/*.apk; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          done
+
+      - name: Publish release with the APKs
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag }}
+          name: ZoomX 3.2.0 — نسخهٔ نگهداری (V3)
+          make_latest: false
+          body: |
+            ## ساخت خودکار از بستهٔ نگهداری V3
+
+            این APK‌ها از سورس `v2/app` با اعمال `V3/zoomx-maintenance-source.zip` در GitHub Actions ساخته شده‌اند.
+
+            | معماری | فایل |
+            | --- | --- |
+            | arm64-v8a (تقریباً همهٔ گوشی‌ها) | `app-arm64-v8a-release.apk` |
+            | armeabi-v7a (۳۲ بیتی) | `app-armeabi-v7a-release.apk` |
+
+            **تغییرات پچ نگهداری**
+            - حذف تأخیر ثابت ۵ ثانیه‌ای؛ اتصال خودکار تا آماده‌شدن واقعی سرور صبر می‌کند.
+            - تلاش مجدد اشتراک پیش‌فرض فقط پس از شکست واقعی.
+            - رد پاسخ اشتراک بزرگ‌تر از ۴ مگابایت پیش از تجزیه.
+            - جداسازی «سرور انتخاب‌شده» از «سرور متصل‌شده» و شمارندهٔ نسل اتصال برای جلوگیری از بازنویسی وضعیت توسط پاسخ‌های دیررس.
+            - استفاده از `IndexedStack` برای حفظ وضعیت تب‌ها.
+            - پالت خنثی/مونوکروم به‌جای آبی-فیروزه‌ای-بنفش (سبز برای اتصال، قرمز برای خطا حفظ شد).
+
+            حداقل اندروید ۸.۰ (API 26). امضا مطابق workflow‌های مخزن.
+          files: |
+            v2/app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+            v2/app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
